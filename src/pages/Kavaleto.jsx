@@ -3,6 +3,8 @@ import { Truck, HelpCircle, Loader2 } from 'lucide-react';
 import { getKavaletoList, fileUrls } from '../services/api';
 import useApi from '../hooks/useApi';
 import SortableTh from '../components/ui/SortableTh';
+import Pagination from '../components/ui/Pagination';
+import usePagination from '../hooks/usePagination';
 import FileLink from '../components/ui/FileLink';
 import { ErrorState } from '../components/ui/PageState';
 import { formatDate, formatNumber, toTimestamp } from '../utils/format';
@@ -39,6 +41,7 @@ export default function Kavaleto() {
   }, [isTooltipOpen]);
 
   const sortedData = useMemo(() => sortList(data || [], SORTERS, sortConfig), [data, sortConfig]);
+  const pages = usePagination(sortedData, `${sortConfig.key}|${sortConfig.direction}`);
   const onSort = (key) => setSortConfig(nextSort(sortConfig, key));
 
   return (
@@ -133,7 +136,7 @@ export default function Kavaleto() {
                   </td>
                 </tr>
               ) : (
-                sortedData.map((item) => (
+                pages.pageItems.map((item) => (
                   <tr key={item.id} className="hover:bg-gray-50/50 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-gray-900">
                       {item.sevkNo}
@@ -168,6 +171,7 @@ export default function Kavaleto() {
           </table>
         </div>
         )}
+        <Pagination pagination={pages} />
       </div>
     </div>
   );

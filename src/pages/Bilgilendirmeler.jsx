@@ -3,6 +3,8 @@ import { Mail, MessageSquare, FileText, CheckCircle2, XCircle, Inbox, Paperclip 
 import { getKepMessages, getSentMessages, fileUrls } from '../services/api';
 import useApi from '../hooks/useApi';
 import FileLink from '../components/ui/FileLink';
+import Pagination from '../components/ui/Pagination';
+import usePagination from '../hooks/usePagination';
 import { LoadingState, ErrorState, EmptyState } from '../components/ui/PageState';
 import { formatDate, formatRelative } from '../utils/format';
 
@@ -18,13 +20,15 @@ const CHANNELS = {
 
 function KepList() {
   const { data, loading, error, reload } = useApi(getKepMessages);
+  const pages = usePagination(data || []);
   if (loading) return <LoadingState text='KEP yazıları yükleniyor...' className='h-64' />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!data.length) return <EmptyState text='Size gönderilmiş KEP yazısı bulunmamaktadır.' icon={Inbox} />;
 
   return (
+    <>
     <div className='divide-y divide-gray-100'>
-      {data.map((kep) => (
+      {pages.pageItems.map((kep) => (
         <article key={kep.id} className='flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between'>
           <div className='flex min-w-0 gap-4'>
             <div className='flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10'>
@@ -57,6 +61,8 @@ function KepList() {
         </article>
       ))}
     </div>
+    <Pagination pagination={pages} />
+    </>
   );
 }
 
@@ -68,6 +74,7 @@ function MessageList() {
     () => (data || []).filter((m) => channel === 'tumu' || m.kanal === channel),
     [data, channel]
   );
+  const pages = usePagination(visible, channel);
 
   if (loading) return <LoadingState text='Mesajlar yükleniyor...' className='h-64' />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
@@ -96,7 +103,7 @@ function MessageList() {
         <EmptyState text='Size gönderilmiş mesaj bulunmamaktadır.' icon={Inbox} />
       ) : (
         <div className='divide-y divide-gray-100'>
-          {visible.map((m) => {
+          {pages.pageItems.map((m) => {
             const ch = CHANNELS[m.kanal] || CHANNELS.sms;
             const ChIcon = ch.icon;
             const delivered = m.durum !== 'basarisiz';
@@ -132,6 +139,7 @@ function MessageList() {
           })}
         </div>
       )}
+      <Pagination pagination={pages} />
     </>
   );
 }

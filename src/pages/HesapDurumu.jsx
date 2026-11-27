@@ -7,6 +7,8 @@ import useApi from '../hooks/useApi';
 import FileLink from '../components/ui/FileLink';
 import SortableTh from '../components/ui/SortableTh';
 import { LoadingState, ErrorState, EmptyState } from '../components/ui/PageState';
+import Pagination from '../components/ui/Pagination';
+import usePagination from '../hooks/usePagination';
 import {
   formatCurrency,
   formatDate,
@@ -239,57 +241,62 @@ function RecordTable({ tabKey, rows }) {
       })
     : rows;
 
+  const pages = usePagination(sorted, `${sortConfig.key}|${sortConfig.direction}`);
+
   const handleSort = (key) => {
     const direction = sortConfig.key === key && sortConfig.direction === 'asc' ? 'desc' : 'asc';
     setSortConfig({ key, direction });
   };
 
   return (
-    <div className='overflow-x-auto'>
-      <table className='min-w-full divide-y divide-gray-200'>
-        <thead className='select-none bg-gray-50/50'>
-          <tr>
-            {columns.map((c) =>
-              c.sort ? (
-                <SortableTh
-                  key={c.key}
-                  k={c.key}
-                  sortConfig={sortConfig}
-                  onSort={handleSort}
-                  align={c.align}
-                >
-                  {c.label}
-                </SortableTh>
-              ) : (
-                <th
-                  key={c.key}
-                  scope='col'
-                  className='whitespace-nowrap px-6 py-4 text-left text-sm font-semibold text-gray-900'
-                >
-                  {c.label}
-                </th>
-              )
-            )}
-          </tr>
-        </thead>
-        <tbody className='divide-y divide-gray-100 bg-white'>
-          {sorted.map((row) => (
-            <tr key={row.id} className='align-top transition-colors hover:bg-gray-50/70'>
-              {columns.map((c) => (
-                <td
-                  key={c.key}
-                  className={`whitespace-nowrap px-6 py-4 text-sm text-gray-600 ${
-                    c.align === 'right' ? 'text-right' : ''
-                  }`}
-                >
-                  {c.render(row)}
-                </td>
-              ))}
+    <>
+      <div className='overflow-x-auto'>
+        <table className='min-w-full divide-y divide-gray-200'>
+          <thead className='select-none bg-gray-50/50'>
+            <tr>
+              {columns.map((c) =>
+                c.sort ? (
+                  <SortableTh
+                    key={c.key}
+                    k={c.key}
+                    sortConfig={sortConfig}
+                    onSort={handleSort}
+                    align={c.align}
+                  >
+                    {c.label}
+                  </SortableTh>
+                ) : (
+                  <th
+                    key={c.key}
+                    scope='col'
+                    className='whitespace-nowrap px-6 py-4 text-left text-sm font-semibold text-gray-900'
+                  >
+                    {c.label}
+                  </th>
+                )
+              )}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody className='divide-y divide-gray-100 bg-white'>
+            {pages.pageItems.map((row) => (
+              <tr key={row.id} className='align-top transition-colors hover:bg-gray-50/70'>
+                {columns.map((c) => (
+                  <td
+                    key={c.key}
+                    className={`whitespace-nowrap px-6 py-4 text-sm text-gray-600 ${
+                      c.align === 'right' ? 'text-right' : ''
+                    }`}
+                  >
+                    {c.render(row)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pagination pagination={pages} />
+    </>
   );
 }
 

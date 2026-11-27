@@ -135,6 +135,9 @@ export const tenantConfig = {
   // Başvuru ekranında öne çıkarılacak tür sayısı (kalanlar accordion içinde)
   popularApplicationTypeCount: 4,
 
+  // Listelerde bir sayfada gösterilecek kayıt sayısı (fazlası sonraki sayfalara geçer)
+  pageSize: 10,
+
   // Hesap Durumu sekmeleri ve sırası. `isgaliye` dışındakiler /alerts kayıtlarının `tur` değeridir.
   // Kaydı olmayan sekme gösterilmez; bir müşteride olmayan kaynak listeden çıkarılabilir.
   accountTabs: [

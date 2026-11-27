@@ -1,25 +1,33 @@
-// Yalnızca yerel geliştirme (npm run dev) için ERP ara katmanı. Build'e ve tarayıcıya girmez.
+// ERP ara katmanı. Build'e ve tarayıcıya girmez; iki yerde çalışır:
+// - npm run dev: Vite eklentisi olarak (erpDevProxy).
+// - Portal sunucusu (IIS): server/portal-server.js içinden (createErpHandler). Fastify backend
+//   hazır olana kadar geçici çözümdür (Saed Bey, 26 Kasım: 8080'deki dev sunucusu IIS'e taşınsın).
 //
-// Amaç: Backend hazır olmadan ERP servislerini portal ekranlarıyla denemek ve yanıtları
-// API sözleşmesine çevirmek. Buradaki eşlemeler ve oturum akışı, backend'i yazacak kişi için örnektir.
+// Amaç: ERP servislerini portal ekranlarıyla kullanmak ve yanıtları API sözleşmesine çevirmek.
+// Buradaki eşlemeler ve oturum akışı, backend'i yazacak kişi için örnektir.
 //
 // Güvenlik:
-// - Anahtar ve ERP adresi yalnızca .env.development.local içinde durur (VITE_ öneki yok, git dışı).
+// - Anahtar ve ERP adresi yalnızca .env.development.local (dev) veya portal.env (sunucu) içinde durur
+//   (VITE_ öneki yok, git dışı).
 // - ERP token'ı tarayıcıya verilmez; ara katmanın belleğinde durur, tarayıcıya yalnızca HttpOnly cookie gider.
 // - Firma, istekten değil oturumdan alınır (oturum yoksa ve giriş canlı değilse .env'deki deneme firmasından).
 // - Yalnızca aşağıda tanımlı uçlar çağrılabilir (dosyalar dahil); SMS/e-posta gönderen servisler çağrılamaz.
-// - Yalnızca aynı bilgisayardan gelen isteklere yanıt verir (vite --host ile açılsa bile).
+// - Dev'de yalnızca aynı bilgisayardan gelen isteklere yanıt verir (ERP_DEV_SHARE=true değilse).
+//   Ham /__erp uçları yalnızca dev'de ve yalnızca yerelden açıktır.
 
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import {
   ALERT_FILE_KEYS,
   alertFileIdPattern,
+  applicationFiles,
   mapAlerts,
+  mapApplications,
   mapApplicationTypes,
   mapFirmProfile,
   mapIsgaliye,
 } from '../src/services/erpMappers.js';
+import { loadInvoices, sendInvoicePdf } from './invoiceFolder.js';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const COOKIE = 'portal_dev_sid';
@@ -101,16 +109,13 @@ async function callErp(ctx, path, { method = 'GET', body } = {}) {
   return { status: response.status, body: parsed };
 }
 
-// ERP'den dosya (PDF, görsel) alıp tarayıcıya aynen aktarır.
-async function pipeErpFile(ctx, path, res) {
-  const response = await fetch(new URL(path, ctx.env.ERP_DEV_URL), {
+const fetchErpFile = (ctx, path) =>
+  fetch(new URL(path, ctx.env.ERP_DEV_URL), {
     headers: authHeaderOf(ctx) ? { Authorization: authHeaderOf(ctx) } : {},
     signal: AbortSignal.timeout(30000),
   });
-  if (!response.ok) {
-    ctx.log(`${path} -> ERP ${response.status}`);
-    return sendError(res, 502, 'ERP_ERROR', `ERP ${response.status} döndü.`);
-  }
+
+async function sendErpFileResponse(res, response) {
   res.statusCode = 200;
   for (const h of ['content-type', 'content-disposition', 'content-length']) {
     const v = response.headers.get(h);
@@ -118,6 +123,16 @@ async function pipeErpFile(ctx, path, res) {
   }
   res.setHeader('Cache-Control', 'no-store');
   res.end(Buffer.from(await response.arrayBuffer()));
+}
+
+// ERP'den dosya (PDF, görsel) alıp tarayıcıya aynen aktarır.
+async function pipeErpFile(ctx, path, res) {
+  const response = await fetchErpFile(ctx, path);
+  if (!response.ok) {
+    ctx.log(`${path} -> ERP ${response.status}`);
+    return sendError(res, 502, 'ERP_ERROR', `ERP ${response.status} döndü.`);
+  }
+  return sendErpFileResponse(res, response);
 }
 
 class ErpStatusError extends Error {
@@ -157,6 +172,63 @@ const ALERT_SOURCES = {
   },
 };
 
+// Başvurular (OSB Başvuru > Başvuru Takip). POST henüz bağlı değil (Ahmet Bey onayından sonra).
+const EVRAK = {
+  list: (firmaId) => `/api/v1/evrak/${firmaId}`,
+  file: (evrakId, detayId) => `/api/v1/evrak-dosya/${evrakId}/${detayId}`,
+};
+
+async function loadApplications(ctx, firm) {
+  const id = firmaIdFor(ctx, firm, 'evrak');
+  const body = id ? await getErpJson(ctx, EVRAK.list(id)) : {};
+  return mapApplications(body);
+}
+
+// Dosya, yalnızca oturumdaki firmanın evrakına aitse indirilir.
+async function sendApplicationFile(ctx, firm, evrakId, detayId, res) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  const list = await getErpJson(ctx, EVRAK.list(firmaId));
+  const evrak = (list.data || []).find((k) => String(k.id) === evrakId);
+  if (!evrak || !applicationFiles(evrak).some((f) => f.id === detayId)) {
+    return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  }
+  const dosya = evrak.dosyalar.find((d) => String(d.detay_id) === detayId);
+  // Sırayla denenir: ERP'nin verdiği indir_url, evrak id'siyle kurulan adres, gg_id ile kurulan adres.
+  // Cevap (giden) dosyalarında ilk ikisi 404 döndü (26 Kasım); doğru adres netleşince sadeleşecek.
+  const paths = [
+    evrakFilePath(dosya.indir_url),
+    EVRAK.file(evrakId, detayId),
+    /^\d+$/.test(String(dosya.gg_id ?? '')) ? EVRAK.file(dosya.gg_id, detayId) : null,
+  ].filter((p, i, all) => p && all.indexOf(p) === i);
+  const tried = [];
+  for (const path of paths) {
+    const response = await fetchErpFile(ctx, path);
+    if (response.ok) return sendErpFileResponse(res, response);
+    tried.push(`${path} -> ${response.status}`);
+  }
+  // Teşhis için dosya kaydının alanları (dosya içeriği ve kişisel veri yok).
+  const { detay_id, gg_id, evrak_tipi, gonderme_turu, mime, bulunamadi, indir_url } = dosya;
+  ctx.log(
+    `evrak dosyası alınamadı (evrak ${evrakId}): ${tried.join(', ')} | ${JSON.stringify({ detay_id, gg_id, evrak_tipi, gonderme_turu, mime, bulunamadi, indir_url })}`
+  );
+  return sendError(res, 502, 'ERP_ERROR', "Dosya ERP'den alınamadı.");
+}
+
+// ERP her dosya için indir_url verir. Cevap (giden) dosyaları başka bir evrak kaydına bağlı
+// olabildiği için adres evrak id'sinden kurulamıyor (26 Kasım: kurulan adres 404 döndü).
+// Yalnızca ERP'deki evrak-dosya ucunu gösteren adres kabul edilir; host yok sayılır.
+const EVRAK_FILE_PATH = /^\/api\/v1\/evrak-dosya\/\d+\/\d+$/;
+function evrakFilePath(indirUrl) {
+  if (!indirUrl) return null;
+  try {
+    const { pathname } = new URL(indirUrl, 'http://erp.local');
+    return EVRAK_FILE_PATH.test(pathname) ? pathname : null;
+  } catch {
+    return null;
+  }
+}
+
 async function loadIsgaliye(ctx, firm) {
   const id = firmaIdFor(ctx, firm, 'isg');
   const list = id ? (await getErpJson(ctx, ALERT_SOURCES.isg.list(id))).data || [] : [];
@@ -170,7 +242,7 @@ const parseTestFirms = (value) =>
     (value || '')
       .split(',')
       .map((pair) => pair.split('=').map((x) => x.trim()))
-      .filter(([k, v]) => ALERT_SOURCES[k] && /^\d+$/.test(v || ''))
+      .filter(([k, v]) => (ALERT_SOURCES[k] || k === 'evrak') && /^\d+$/.test(v || ''))
   );
 
 const firmaIdFor = (ctx, firm, source) => ctx.testFirms[source] || firm?.firmaId || null;
@@ -234,14 +306,26 @@ async function requestCode(ctx, vergiNo, password) {
     method: 'POST',
     body: { vergi_no: vergiNo, password },
   });
-  const ok = status >= 200 && status < 300;
   // Teşhis için ERP'nin durum kodu ve mesajı terminale yazılır (şifre yazılmaz).
-  if (!ok) {
+  if (!isOk(status)) {
     const detail = body?.message || body?.error?.message || body?.data?.message || body?.yanitMetni;
     ctx.log(`request-code -> ERP ${status}${detail ? `: ${String(detail).slice(0, 300)}` : ''}`);
   }
-  return ok;
+  return status;
 }
+
+// ERP kodu gönderemediyse uygun hatayı döner. 429: ERP aynı vergi numarasına kısa sürede yeni kod
+// göndermiyor ("Yeni kod istemek için lütfen biraz bekleyin.", 26 Kasım).
+const codeNotSent = (res, status) =>
+  status === 429
+    ? sendError(
+        res,
+        429,
+        'OTP_TOO_EARLY',
+        'Yeni kod istemek için lütfen biraz bekleyip tekrar deneyiniz.'
+      )
+    : sendError(res, 502, 'ERP_ERROR', 'Kod gönderilemedi. Lütfen tekrar deneyiniz.');
+const isOk = (status) => status >= 200 && status < 300;
 
 const noPending = (res) =>
   sendError(res, 401, 'NO_PENDING_LOGIN', 'Oturum süresi doldu, lütfen tekrar giriş yapınız.');
@@ -253,9 +337,8 @@ const authRoutes = {
     if (!/^\d{10,11}$/.test(vergiNo || '') || !sifre) {
       return sendError(res, 401, 'INVALID_CREDENTIALS', 'Vergi numarası veya şifre hatalı.');
     }
-    if (!(await requestCode(ctx, vergiNo, sifre))) {
-      return sendError(res, 502, 'ERP_ERROR', 'Kod gönderilemedi. Lütfen tekrar deneyiniz.');
-    }
+    const status = await requestCode(ctx, vergiNo, sifre);
+    if (!isOk(status)) return codeNotSent(res, status);
     const sid = randomUUID();
     sessions.set(sid, { vergiNo, password: sifre, sendCount: 1, codeSentAt: Date.now() });
     setTimeout(() => {
@@ -277,9 +360,8 @@ const authRoutes = {
     if (Date.now() - s.codeSentAt < otpWaitSec(s.sendCount) * 1000) {
       return sendError(res, 429, 'OTP_TOO_EARLY', 'Yeni kod için süre dolmadı.');
     }
-    if (!(await requestCode(ctx, s.vergiNo, s.password))) {
-      return sendError(res, 502, 'ERP_ERROR', 'Kod gönderilemedi. Lütfen tekrar deneyiniz.');
-    }
+    const status = await requestCode(ctx, s.vergiNo, s.password);
+    if (!isOk(status)) return codeNotSent(res, status);
     const sendCount = s.sendCount + 1;
     sessions.set(s.sid, { ...sessions.get(s.sid), sendCount, codeSentAt: Date.now() });
     return sendJson(res, 200, { kanal: null, hedef: null, gecerlilikSn: otpWaitSec(sendCount) });
@@ -357,6 +439,12 @@ const dataRoutes = {
     load: loadIsgaliye,
   },
 
+  // -> { data: [{ id, evrakNo, evrakTipi, konu, tarih, durum, acan, talepDosyalari, cevapDosyalari }] }
+  '/api/applications': {
+    needsFirmaId: true,
+    load: loadApplications,
+  },
+
   // -> { unvan, vergiNo, nace, yetkili, yerler }
   '/api/firm/profile': {
     needsFirm: true,
@@ -378,7 +466,10 @@ const sourceFileRaw = (source) => (firm, ctx, id, n) =>
 
 const rawRoutes = {
   'evrak-tipler': () => '/api/v1/evrak-tipler',
-  detay: (firm) => firm?.vergiNo && `/api/v1/sanayici-panel/sanayici/${firm.vergiNo}/detay`,
+  // /__erp/detay/<vergiNo>: başka bir firmanın id'sini bulmak için (ör. evrak denemesi).
+  detay: (firm, ctx, vergiNo) =>
+    (vergiNo || firm?.vergiNo) &&
+    `/api/v1/sanayici-panel/sanayici/${vergiNo || firm.vergiNo}/detay`,
   isgaliye: sourceRaw('isg'),
   'isgaliye-dosya': sourceFileRaw('isg'),
   'eksik-teminat': sourceRaw('et'),
@@ -387,6 +478,12 @@ const rawRoutes = {
   'gecmis-borc-dosya': sourceFileRaw('borc'),
   'eksik-dbs': sourceRaw('dbs'),
   'eksik-dbs-dosya': sourceFileRaw('dbs'),
+  evrak: (firm, ctx, id) => {
+    const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
+    return firmaId && EVRAK.list(firmaId);
+  },
+  'evrak-dosya': (firm, ctx, evrakId, detayId) =>
+    evrakId && detayId && EVRAK.file(evrakId, detayId),
 };
 
 // ---- Servis durumu: /__erp/durum ----
@@ -436,6 +533,7 @@ const EXPECTED_FIELDS = {
   ],
   borc: ['id', 'tarih', 'cari_no', 'veri', 'bakiye', 'finans', 'evrak_sayi', 'dosyalar'],
   dbs: ['id', 'tarih', 'cari_no', 'veri', 'dbs', 'evrak_sayi', 'dosyalar'],
+  evrak: ['id', 'evrak_no', 'evrak_konusu', 'evrak_tipi_isim', 'durum_text', 'gelen_t', 'dosyalar'],
 };
 
 const SOURCE_NAMES = {
@@ -452,6 +550,7 @@ const MAPPERS = {
   et: (body) => mapAlerts({ et: body.data || [] }),
   borc: (body) => mapAlerts({ borc: body.data || [] }),
   dbs: (body) => mapAlerts({ dbs: body.data || [] }),
+  evrak: (body) => mapApplications(body),
 };
 
 const elapsed = (start) => `${Date.now() - start} ms`;
@@ -499,8 +598,17 @@ async function probeService(ctx, key, path, tokenCtx) {
         sonuc.durum = 'EŞLEME HATASI';
         sonuc.mesaj = err.message;
       }
-      // İlk bulunan dosyayı dene (yalnızca uyarı/işgaliye kaynakları).
-      if (ALERT_SOURCES[key]) {
+      // İlk bulunan dosyayı dene (uyarı/işgaliye kaynakları ve evrak).
+      if (key === 'evrak') {
+        const kayit = list.find((k) => applicationFiles(k).length);
+        const dosya = kayit && applicationFiles(kayit)[0];
+        sonuc.dosya = dosya
+          ? {
+              yol: EVRAK.file(kayit.id, dosya.id),
+              sonuc: await probeFile(ctx, EVRAK.file(kayit.id, dosya.id)),
+            }
+          : 'Dosyası olan evrak yok';
+      } else if (ALERT_SOURCES[key]) {
         const kayit = list.find((k) => (k.dosyalar || []).some((d) => !d.bulunamadi));
         const dosya = kayit?.dosyalar.find((d) => !d.bulunamadi);
         if (dosya) {
@@ -536,6 +644,8 @@ async function runStatusCheck(ctx, firm, session) {
     if (id)
       services.push([source, `${SOURCE_NAMES[source]} (${id})`, ALERT_SOURCES[source].list(id)]);
   }
+  const evrakId = firmaIdFor(ctx, firm, 'evrak');
+  if (evrakId) services.push(['evrak', `evrak (${evrakId})`, EVRAK.list(evrakId)]);
 
   const servisler = {};
   for (const [key, name, path] of services) {
@@ -560,7 +670,6 @@ async function runStatusCheck(ctx, firm, session) {
       : 'denenmedi: gerçek girişle oturum açılmamış',
     ozet,
     denenmeyenler: [
-      'evrak-dosya: başvuru listesi servisi olmadığı için evrak/detay id bilinmiyor',
       'evrak (POST): kayıt oluşturduğu için otomatik denenmez',
       'Logo fatura servisleri: ayrı sunucu, ara katmana bağlı değil',
     ],
@@ -568,7 +677,193 @@ async function runStatusCheck(ctx, firm, session) {
   };
 }
 
-// ---- Plugin ----
+// ---- İstek işleyici ----
+
+// Vite eklentisi (npm run dev) ve IIS altındaki portal sunucusu (server/portal-server.js) aynı
+// işleyiciyi kullanır. Dönen fonksiyon connect middleware'i gibidir: (req, res, next).
+//
+// options.server=true (portal sunucusu): IIS istekleri yerelden aktardığı için "yerel mi" kontrolü
+// işe yaramaz; bu yüzden ham /__erp uçları tamamen kapatılır, giriş her zaman canlıdır ve
+// test firmaları kullanılmaz. Herkes yalnızca giriş yaptığı firmanın verisini görür.
+// options.invoiceDir: fatura PDF klasörü (dev-tools/invoiceFolder.js). Verilmezse /api/invoices bu
+// katmana gelmez (mock kullanılır).
+export function createErpHandler(
+  env,
+  { base = '', logger = console, server = false, invoiceDir = null } = {}
+) {
+  const live = (env.VITE_LIVE_ENDPOINTS || '').split(',').map((s) => s.trim());
+  const share = server || (env.ERP_DEV_SHARE || '').trim() === 'true';
+  const warn = (msg) => logger.warn(`[erp] ${msg}`);
+  const baseCtx = {
+    env,
+    authLive: server || live.includes('auth'),
+    dataAuth: (env.ERP_DEV_DATA_AUTH || 'key').trim(),
+    // ERP_DEV_SHARE=true: giriş, veri ve dosya uçları ağdaki diğer bilgisayarlara da açılır
+    // (geçici deneme paylaşımı). Ham /__erp uçları her durumda yalnızca sunucunun kendisinden açılır.
+    share,
+    // Paylaşımda test firmaları kullanılmaz: herkes yalnızca giriş yaptığı firmanın verisini görür.
+    testFirms: share ? {} : parseTestFirms(env.ERP_DEV_TEST_FIRMA),
+    log: warn,
+  };
+  const prefix = base.replace(/\/$/, '');
+
+  return async (req, res, next) => {
+    let ctx = baseCtx;
+    // /__erp hem kökte hem de uygulamanın base path'i altında açılabilir.
+    let pathname = (req.url || '').split('?')[0];
+    if (server && (pathname === '/__erp' || pathname.startsWith('/__erp/'))) return next();
+    if (prefix && pathname.startsWith(`${prefix}/__erp`)) pathname = pathname.slice(prefix.length);
+
+    const isAuthPath = ctx.authLive && pathname.startsWith('/api/auth/');
+    const dataRoute = dataRoutes[pathname];
+    const isRaw = pathname === '/__erp' || pathname.startsWith('/__erp/');
+    // Dosya uçları aynı kontrolden geçer: isg-<kayıt>-<index>, et-<kayıt>-<slot>
+    const isgFile = /^\/api\/firm\/isgaliye\/(\d+)\/files\/(\d+)$/.exec(pathname);
+    const evrakFile = /^\/api\/applications\/(\d+)\/files\/(\d+)$/.exec(pathname);
+    const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
+    const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
+    const alertFileId = isgFile
+      ? `isg-${isgFile[1]}-${isgFile[2]}`
+      : /^\/api\/alerts\/files\/([^/]+)$/.exec(pathname)?.[1];
+    if (
+      !isAuthPath &&
+      !dataRoute &&
+      !isRaw &&
+      !alertFileId &&
+      !evrakFile &&
+      !invoiceList &&
+      !invoicePdf
+    ) {
+      return next();
+    }
+
+    if (!LOOPBACK.has(req.socket.remoteAddress) && (isRaw || !ctx.share)) {
+      return sendError(res, 403, 'FORBIDDEN', 'Yalnızca yerel erişime açıktır.');
+    }
+
+    try {
+      if (isAuthPath) {
+        const handler = authRoutes[`${req.method} ${pathname}`];
+        if (!handler) return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Desteklenmiyor.');
+        return await handler(ctx, req, res);
+      }
+
+      if (req.method !== 'GET') {
+        return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Yalnızca GET desteklenir.');
+      }
+
+      const firm = resolveFirm(ctx, req);
+      const session = getSession(req);
+
+      // Teşhis: evrak-tipler'i farklı yetki biçimleriyle dener, yalnızca durum kodlarını döner.
+      if (pathname.replace(/\/$/, '') === '/__erp/tani') {
+        const tries = [
+          ['anahtar (Colab-Api-Key)', undefined],
+          ["giriş token'ı (Bearer)", session?.token ? `Bearer ${session.token}` : false],
+          ['yetkisiz', null],
+        ];
+        const sonuc = {};
+        for (const [ad, authHeader] of tries) {
+          if (authHeader === false) {
+            sonuc[ad] = 'denenmedi: önce gerçek girişle oturum açın';
+            continue;
+          }
+          const r = await callErp({ ...ctx, authHeader }, '/api/v1/evrak-tipler');
+          sonuc[ad] =
+            `${r.status} ${String(r.body?.message || r.body?.error || (r.status < 300 ? 'OK' : '')).slice(0, 120)}`;
+        }
+        return sendJson(res, 200, { erp: ctx.env.ERP_DEV_URL, sonuc });
+      }
+
+      // ERP_DEV_DATA_AUTH=bearer: veri uçları anahtar yerine giriş token'ıyla çağrılır.
+      if (ctx.dataAuth === 'bearer' && session?.token) {
+        ctx = { ...ctx, authHeader: `Bearer ${session.token}` };
+      }
+
+      if (pathname.replace(/\/$/, '') === '/__erp/durum') {
+        return sendJson(res, 200, await runStatusCheck(ctx, firm, session));
+      }
+
+      if (isRaw) {
+        const name = pathname.replace(/^\/__erp\/?/, '');
+        if (!name) {
+          return sendJson(res, 200, {
+            firma: firm ? { vergiNo: firm.vergiNo, firmaId: firm.firmaId || null } : null,
+            uclar: ['durum', 'tani', ...Object.keys(rawRoutes)].map((n) => `/__erp/${n}`),
+          });
+        }
+        const [routeName, ...args] = name.split('/').filter(Boolean);
+        if (args.some((a) => !/^\d+$/.test(a)) || args.length > 2) {
+          return sendError(res, 400, 'BAD_ID', 'Id yalnızca rakam olabilir.');
+        }
+        const build = rawRoutes[routeName];
+        if (!build) return sendError(res, 404, 'NOT_FOUND', 'Bilinmeyen uç.');
+        const erpPath = build(firm, ctx, ...args);
+        if (!erpPath) {
+          return sendError(
+            res,
+            400,
+            'NO_FIRM',
+            'Firma bilgisi yok: giriş yapın veya .env değerlerini doldurun.'
+          );
+        }
+        if (routeName.endsWith('-dosya')) return await pipeErpFile(ctx, erpPath, res);
+        const { status, body } = await callErp(ctx, erpPath);
+        return sendJson(res, status, body);
+      }
+
+      if (evrakFile) {
+        if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+        return await sendApplicationFile(ctx, firm, evrakFile[1], evrakFile[2], res);
+      }
+      // Faturalar klasörden, oturumdaki firmanın vergi numarasıyla okunur.
+      if (invoiceList || invoicePdf) {
+        if (!firm?.vergiNo) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+        if (invoiceList) return sendJson(res, 200, await loadInvoices(invoiceDir, firm.vergiNo));
+        if (await sendInvoicePdf(invoiceDir, firm.vergiNo, invoicePdf[1], res)) return;
+        return sendError(res, 404, 'NOT_FOUND', 'Fatura bulunamadı.');
+      }
+      if (alertFileId || dataRoute.needsFirmaId) {
+        if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+        if (!hasAlertFirm(ctx, firm)) {
+          return sendError(
+            res,
+            400,
+            'NO_FIRMA_ID',
+            'Firma id yok: .env içinde ERP_DEV_FIRMA_ID doldurun.'
+          );
+        }
+      }
+      if (alertFileId) {
+        return await sendAlertFile(ctx, firm, decodeURIComponent(alertFileId), res);
+      }
+      if (dataRoute.load) {
+        return sendJson(res, 200, await dataRoute.load(ctx, firm));
+      }
+
+      if (dataRoute.needsFirm && !firm?.vergiNo) {
+        return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+      }
+      const { status, body } = await callErp(ctx, dataRoute.erpPath(firm));
+      if (status >= 400) {
+        warn(`${pathname} -> ERP ${status}`);
+        return sendError(res, 502, 'ERP_ERROR', `ERP ${status} döndü. Ayrıntı terminalde.`);
+      }
+      return sendJson(res, 200, dataRoute.map(body, firm));
+    } catch (err) {
+      if (err instanceof ErpStatusError) {
+        ctx.log(err.message);
+        return sendError(res, 502, 'ERP_ERROR', `ERP ${err.status} döndü. Ayrıntı terminalde.`);
+      }
+      // Gerçek nedeni terminale yaz (ör. ETIMEDOUT, ENOTFOUND, ECONNREFUSED).
+      const reason = err.name === 'TimeoutError' ? 'zaman aşımı' : err.cause?.code || err.message;
+      warn(`${pathname} başarısız: ${reason}`);
+      return sendError(res, 502, 'ERP_UNREACHABLE', "ERP'ye ulaşılamadı. Ayrıntı terminalde.");
+    }
+  };
+}
+
+// ---- Vite eklentisi (npm run dev) ----
 
 export function erpDevProxy(env) {
   return {
@@ -576,148 +871,19 @@ export function erpDevProxy(env) {
     apply: 'serve',
     configureServer(server) {
       if (!env.ERP_DEV_URL || !env.ERP_DEV_KEY) return;
-
-      const live = (env.VITE_DEV_LIVE_ENDPOINTS || '').split(',').map((s) => s.trim());
-      const baseCtx = {
-        env,
-        authLive: live.includes('auth'),
-        dataAuth: (env.ERP_DEV_DATA_AUTH || 'key').trim(),
-        testFirms: parseTestFirms(env.ERP_DEV_TEST_FIRMA),
-        log: (msg) => server.config.logger.warn(`[erp] ${msg}`, { timestamp: true }),
-      };
-      server.config.logger.info('  ERP dev ara katmanı açık. Ham yanıtlar: /__erp/');
-
-      server.middlewares.use(async (req, res, next) => {
-        let ctx = baseCtx;
-        // /__erp hem kökte hem de uygulamanın base path'i altında açılabilir.
-        const base = server.config.base.replace(/\/$/, '');
-        let pathname = (req.url || '').split('?')[0];
-        if (base && pathname.startsWith(`${base}/__erp`)) pathname = pathname.slice(base.length);
-
-        const isAuthPath = ctx.authLive && pathname.startsWith('/api/auth/');
-        const dataRoute = dataRoutes[pathname];
-        const isRaw = pathname === '/__erp' || pathname.startsWith('/__erp/');
-        // Dosya uçları aynı kontrolden geçer: isg-<kayıt>-<index>, et-<kayıt>-<slot>
-        const isgFile = /^\/api\/firm\/isgaliye\/(\d+)\/files\/(\d+)$/.exec(pathname);
-        const alertFileId = isgFile
-          ? `isg-${isgFile[1]}-${isgFile[2]}`
-          : /^\/api\/alerts\/files\/([^/]+)$/.exec(pathname)?.[1];
-        if (!isAuthPath && !dataRoute && !isRaw && !alertFileId) return next();
-
-        if (!LOOPBACK.has(req.socket.remoteAddress)) {
-          return sendError(res, 403, 'FORBIDDEN', 'Yalnızca yerel erişime açıktır.');
-        }
-
-        try {
-          if (isAuthPath) {
-            const handler = authRoutes[`${req.method} ${pathname}`];
-            if (!handler) return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Desteklenmiyor.');
-            return await handler(ctx, req, res);
-          }
-
-          if (req.method !== 'GET') {
-            return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Yalnızca GET desteklenir.');
-          }
-
-          const firm = resolveFirm(ctx, req);
-          const session = getSession(req);
-
-          // Teşhis: evrak-tipler'i farklı yetki biçimleriyle dener, yalnızca durum kodlarını döner.
-          if (pathname.replace(/\/$/, '') === '/__erp/tani') {
-            const tries = [
-              ['anahtar (Colab-Api-Key)', undefined],
-              ["giriş token'ı (Bearer)", session?.token ? `Bearer ${session.token}` : false],
-              ['yetkisiz', null],
-            ];
-            const sonuc = {};
-            for (const [ad, authHeader] of tries) {
-              if (authHeader === false) {
-                sonuc[ad] = 'denenmedi: önce gerçek girişle oturum açın';
-                continue;
-              }
-              const r = await callErp({ ...ctx, authHeader }, '/api/v1/evrak-tipler');
-              sonuc[ad] =
-                `${r.status} ${String(r.body?.message || r.body?.error || (r.status < 300 ? 'OK' : '')).slice(0, 120)}`;
-            }
-            return sendJson(res, 200, { erp: ctx.env.ERP_DEV_URL, sonuc });
-          }
-
-          // ERP_DEV_DATA_AUTH=bearer: veri uçları anahtar yerine giriş token'ıyla çağrılır.
-          if (ctx.dataAuth === 'bearer' && session?.token) {
-            ctx = { ...ctx, authHeader: `Bearer ${session.token}` };
-          }
-
-          if (pathname.replace(/\/$/, '') === '/__erp/durum') {
-            return sendJson(res, 200, await runStatusCheck(ctx, firm, session));
-          }
-
-          if (isRaw) {
-            const name = pathname.replace(/^\/__erp\/?/, '');
-            if (!name) {
-              return sendJson(res, 200, {
-                firma: firm ? { vergiNo: firm.vergiNo, firmaId: firm.firmaId || null } : null,
-                uclar: ['durum', 'tani', ...Object.keys(rawRoutes)].map((n) => `/__erp/${n}`),
-              });
-            }
-            const [routeName, ...args] = name.split('/').filter(Boolean);
-            if (args.some((a) => !/^\d+$/.test(a)) || args.length > 2) {
-              return sendError(res, 400, 'BAD_ID', 'Id yalnızca rakam olabilir.');
-            }
-            const build = rawRoutes[routeName];
-            if (!build) return sendError(res, 404, 'NOT_FOUND', 'Bilinmeyen uç.');
-            const erpPath = build(firm, ctx, ...args);
-            if (!erpPath) {
-              return sendError(
-                res,
-                400,
-                'NO_FIRM',
-                'Firma bilgisi yok: giriş yapın veya .env değerlerini doldurun.'
-              );
-            }
-            if (routeName.endsWith('-dosya')) return await pipeErpFile(ctx, erpPath, res);
-            const { status, body } = await callErp(ctx, erpPath);
-            return sendJson(res, status, body);
-          }
-
-          if (alertFileId || dataRoute.needsFirmaId) {
-            if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
-            if (!hasAlertFirm(ctx, firm)) {
-              return sendError(
-                res,
-                400,
-                'NO_FIRMA_ID',
-                'Firma id yok: .env içinde ERP_DEV_FIRMA_ID doldurun.'
-              );
-            }
-          }
-          if (alertFileId) {
-            return await sendAlertFile(ctx, firm, decodeURIComponent(alertFileId), res);
-          }
-          if (dataRoute.load) {
-            return sendJson(res, 200, await dataRoute.load(ctx, firm));
-          }
-
-          if (dataRoute.needsFirm && !firm?.vergiNo) {
-            return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
-          }
-          const { status, body } = await callErp(ctx, dataRoute.erpPath(firm));
-          if (status >= 400) {
-            server.config.logger.warn(`[erp] ${pathname} -> ERP ${status}`, { timestamp: true });
-            return sendError(res, 502, 'ERP_ERROR', `ERP ${status} döndü. Ayrıntı terminalde.`);
-          }
-          return sendJson(res, 200, dataRoute.map(body, firm));
-        } catch (err) {
-          if (err instanceof ErpStatusError) {
-            ctx.log(err.message);
-            return sendError(res, 502, 'ERP_ERROR', `ERP ${err.status} döndü. Ayrıntı terminalde.`);
-          }
-          // Gerçek nedeni terminale yaz (ör. ETIMEDOUT, ENOTFOUND, ECONNREFUSED).
-          const reason =
-            err.name === 'TimeoutError' ? 'zaman aşımı' : err.cause?.code || err.message;
-          server.config.logger.warn(`[erp] ${pathname} başarısız: ${reason}`, { timestamp: true });
-          return sendError(res, 502, 'ERP_UNREACHABLE', "ERP'ye ulaşılamadı. Ayrıntı terminalde.");
-        }
+      const { logger } = server.config;
+      const handler = createErpHandler(env, {
+        base: server.config.base,
+        invoiceDir: env.ERP_DEV_INVOICE_DIR || null,
+        logger: { warn: (msg) => logger.warn(msg, { timestamp: true }) },
       });
+      logger.info('  ERP dev ara katmanı açık. Ham yanıtlar: /__erp/');
+      if ((env.ERP_DEV_SHARE || '').trim() === 'true') {
+        logger.warn(
+          '  ERP_DEV_SHARE açık: giriş ve veri uçları ağdaki diğer bilgisayarlara da açık (/__erp hariç), test firmaları kapalı.'
+        );
+      }
+      server.middlewares.use(handler);
     },
   };
 }

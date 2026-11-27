@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:share": "vite --host --port 8080 --strictPort",
     "build": "vite build",
-    "build:server": "vite build --mode server",
-    "pack:server": "npm run build:server && mkdir -p release && rm -f release/sanayi-portali.zip && cd dist && zip -qr ../release/sanayi-portali.zip .",
+    "build:server": "vite build --mode server && vite build -c server/vite.config.js",
+    "pack:server": "npm run build:server && rm -rf release/pkg release/sanayi-portali.zip && mkdir -p release/pkg && cp -R dist release/pkg/app && rm -f release/pkg/app/web.config && cp dist-server/portal-server.mjs server/web.config release/pkg/ && cd release/pkg && zip -qr ../sanayi-portali.zip . && cd .. && rm -rf pkg",
     "lint": "eslint .",
     "preview": "vite preview",
     "predeploy": "npm run build && cp dist/index.html dist/404.html",

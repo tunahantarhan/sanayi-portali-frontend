@@ -163,3 +163,79 @@ export const mapEksikDbs = (k) => ({
 export const mapAlerts = ({ borc = [], et = [], dbs = [] }) => ({
   data: [...borc.map(mapGecmisBorc), ...et.map(mapEksikTeminat), ...dbs.map(mapEksikDbs)],
 });
+
+// ---- Başvurular (evrak) ----
+// ERP: GET /api/v1/evrak/{firmaId} -> { data: [{ id, evrak_no, evrak_konusu, evrak_detayi, evrak_tipi,
+//   evrak_tipi_isim, durum, durum_text, gelen_t, evrak_gd_t, created_at, sportal_gelen,
+//   dosyalar: [{ detay_id, gg_id, evrak_tipi, evrak_tipi_text, gonderme_turu, gonderme_turu_text,
+//   boyut, mime, bulunamadi, indir_url }] }] }  (25 Kasım yanıtı)
+// Yalnızca portaldan gönderilen evraklar gelir (Saed Bey), bu yüzden "açan" alanı yok.
+// Dosya: GET /api/v1/evrak-dosya/{evrakId}/{detay_id}. ERP dosya adı göndermiyor.
+
+// ERP'de açık evrak "AÇIK" gelir; geri kalanlar ekranda "kapalı" sayılır.
+const applicationStatus = (k) => (statusKey(k.durum_text) === 'acik' ? 'islemde' : 'kapali');
+
+const MIME_EXT = {
+  'application/pdf': 'pdf',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/msword': 'doc',
+};
+
+// Dosya türü: 1 Gelen Evrak (firmanın talebi), 2 Giden Evrak (OSB'nin cevabı).
+const GIDEN_EVRAK = 2;
+
+// Tüm indirilebilir dosyalar; sözleşmedeki dosya id'si ERP'nin detay id'sidir.
+// Dosya adı gelmediği için sıra numarası ve türden ad üretilir: "Dosya 1.pdf".
+// not: gönderme türü (Islak İmza, Elden...), yalnızca ERP'de doluysa.
+export const applicationFiles = (k) =>
+  (k.dosyalar || [])
+    .filter((d) => !d.bulunamadi && d.detay_id != null)
+    .map((d) => ({
+      id: String(d.detay_id),
+      mime: d.mime,
+      boyut: num(d.boyut),
+      not: d.gonderme_turu_text || null,
+      cevap: Number(d.evrak_tipi) === GIDEN_EVRAK,
+    }));
+
+// Numara kaydın bütün dosyaları üzerinden verilir; ekranda tek listede gösterildiğinde tekrar etmesin.
+const toApplicationFile = ({ id, mime, boyut, not }, i) => {
+  const ext = MIME_EXT[mime];
+  return { id, ad: `Dosya ${i + 1}${ext ? `.${ext}` : ''}`, boyut, not };
+};
+
+// Evrakın geliş kanalı (Ahmet Bey, 26 Kasım):
+// - portal: portaldan açılan kayıt (sportal_gelen = 1); gelen ve giden kısmı olabilir.
+// - dilekce: firmanın OSB'ye verdiği dilekçe, OSB kayda girer; geleni var, iş bittiyse gideni de.
+// - osb: firmanın başvurusu olmadan OSB'nin düzenleyip ilettiği evrak; yalnızca gideni var.
+// Varsayım: "gelen kısmı" en az bir gelen (evrak_tipi 1) dosyası olmasıdır. ERP kayıt düzeyinde
+// bir alan verirse (Saed Bey'e soruldu) bu fonksiyon ona göre değişir.
+const applicationChannel = (k) => {
+  if (Number(k.sportal_gelen) === 1) return 'portal';
+  const hasGelen = (k.dosyalar || []).some((d) => Number(d.evrak_tipi) !== GIDEN_EVRAK);
+  return hasGelen ? 'dilekce' : 'osb';
+};
+
+export const mapApplication = (k) => {
+  // Ekrandaki sırayla (önce talep, sonra cevap) numaralanır: Dosya 1, Dosya 2...
+  const all = applicationFiles(k);
+  const files = [...all.filter((f) => !f.cevap), ...all.filter((f) => f.cevap)];
+  const named = files.map(toApplicationFile);
+  return {
+    id: k.id,
+    evrakNo: String(k.evrak_no ?? k.id),
+    evrakTipi: k.evrak_tipi_isim || 'Başvuru',
+    konu: k.evrak_konusu || '',
+    tarih: k.gelen_t || k.created_at || null,
+    durum: applicationStatus(k),
+    kanal: applicationChannel(k),
+    talepDosyalari: named.filter((_, i) => !files[i].cevap),
+    cevapDosyalari: named.filter((_, i) => files[i].cevap),
+  };
+};
+
+export const mapApplications = (erp) => ({ data: (erp.data || []).map(mapApplication) });

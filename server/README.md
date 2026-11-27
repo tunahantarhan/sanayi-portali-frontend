@@ -1,0 +1,68 @@
+# Portal sunucusu (IIS)
+
+Fastify backend hazır olana kadar portal, IIS altında küçük bir Node sunucusuyla çalışır.
+Sunucu frontend build'ini sunar, `/api` isteklerini ERP ara katmanına (`dev-tools/erpDevProxy.js`) verir.
+IIS, Node'u HttpPlatformHandler ile başlatır ve kapanırsa yeniden açar, bu yüzden açık bir PowerShell penceresi gerekmez.
+
+- Giriş her zaman canlıdır. Her kullanıcı yalnızca giriş yaptığı firmanın verisini görür.
+- Ham `/__erp` uçları bu modda kapalıdır.
+- Hangi ekranların gerçek veri kullanacağı `.env.server` içindeki `VITE_LIVE_ENDPOINTS` ile belirlenir.
+- Oturumlar bellekte tutulur. Node yeniden başlarsa (güncelleme, uygulama havuzu geri dönüşümü) kullanıcıların tekrar giriş yapması gerekir.
+
+## Paket
+
+Mac'te `npm run pack:server` komutu `release/sanayi-portali.zip` dosyasını üretir:
+
+```
+web.config          HttpPlatformHandler ayarı
+portal-server.mjs   sunucu (bağımlılık yok, npm install gerekmez)
+app/                frontend build'i
+```
+
+`portal.env` pakette yoktur. ERP adresini ve anahtarını içerdiği için sunucuda bir kez oluşturulur ve güncellemelerde silinmez.
+
+## İlk kurulum
+
+Gerekenler: Node.js 20.12 veya üstü (`C:\Program Files\nodejs\node.exe`), IIS için [HttpPlatformHandler v1.2](https://www.iis.net/downloads/microsoft/httpplatformhandler) (x64).
+
+PowerShell'i yönetici olarak açın:
+
+```powershell
+Test-Path 'C:\Windows\System32\inetsrv\httpPlatformHandler.dll'
+where.exe node
+```
+
+İlk komut `False` dönerse önce HttpPlatformHandler kurulur. Node başka bir klasördeyse `web.config` içindeki `processPath` değiştirilir.
+
+Site klasöründe başka veriler de durur (ör. `Faturalar\pathPDF`, Saed Bey'in günlük aktarımı). Bu yüzden klasör hiçbir zaman `\*` ile boşaltılmaz. Eski statik sürümden kalan dosyalar zararsızdır, Node yalnızca `app\` klasörünü sunar.
+
+```powershell
+Expand-Archive '\\tsclient\release\sanayi-portali.zip' -DestinationPath 'C:\inetpub\sanayi-portali' -Force
+Copy-Item 'C:\dev\sanayi-portali\.env.development.local' 'C:\inetpub\sanayi-portali\portal.env'
+New-Item 'C:\inetpub\sanayi-portali\logs' -ItemType Directory -Force
+icacls 'C:\inetpub\sanayi-portali\logs' /grant 'IIS_IUSRS:(OI)(CI)M'
+Start-Website -Name 'SanayiPortali'
+```
+
+`portal.env` dosyasında en az `ERP_DEV_URL` ve `ERP_DEV_KEY` olmalıdır. Diğer satırlar (test firmaları, `VITE_` değişkenleri) bu modda kullanılmaz.
+
+Kontrol için sunucuda `http://localhost:8080` açılır. Hata olursa `C:\inetpub\sanayi-portali\logs` içindeki son dosyaya bakılır.
+
+## Güncelleme
+
+`portal.env`, `logs` ve `Faturalar` korunur, yalnızca uygulama klasörü yenilenir:
+
+```powershell
+Remove-Item 'C:\inetpub\sanayi-portali\app' -Recurse -Force
+Expand-Archive '\\tsclient\release\sanayi-portali.zip' -DestinationPath 'C:\inetpub\sanayi-portali' -Force
+```
+
+`web.config` yeniden yazıldığı için IIS Node'u yeniden başlatır. Eski sürüm görünmeye devam ederse sitenin uygulama havuzu IIS Yöneticisi'nden geri dönüştürülür (Recycle).
+
+## Yerelde deneme
+
+```sh
+npm run build:server
+cp -R dist dist-server/app
+PORT=3000 PORTAL_ENV_FILE=.env.development.local node dist-server/portal-server.mjs
+```

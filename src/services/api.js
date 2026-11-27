@@ -4,7 +4,7 @@
 //
 // USE_MOCK açıkken (varsayılan) veriler mockApi'den gelir; VITE_USE_MOCK=false ile gerçek backend kullanılır.
 
-import { http, buildApiUrl, USE_MOCK, isMockFor } from './http';
+import { http, buildApiUrl, isMockFor } from './http';
 import { mockApi } from './mockApi';
 
 const get = (url) => http.get(url).then((r) => r.data);
@@ -32,8 +32,11 @@ export const getSession = () => (isMockFor('auth') ? mockApi.me() : get('/auth/m
 
 // ---- Ana sayfa ----
 
-// GET /api/dashboard -> { tuketim, duyurular }
-export const getDashboardData = () => (USE_MOCK ? mockApi.getDashboard() : get('/dashboard'));
+// GET /api/dashboard -> { duyurular }
+// Ana sayfadaki fatura kartları ve grafik /invoices verisinden hesaplanır. Tüketim (kWh, m³)
+// servisi gelince buraya `tuketim` olarak eklenecek.
+export const getDashboardData = () =>
+  isMockFor('dashboard') ? mockApi.getDashboard() : get('/dashboard');
 
 // GET /api/alerts -> { data: [{ id, tur, baslik, aciklama, tutar, sonTarih, dosyalar }] }
 export const getAlerts = () =>
@@ -42,9 +45,9 @@ export const getAlerts = () =>
 // ---- Faturalar ----
 
 // GET /api/invoices -> { odemeAktif, data: [...] }
-export const getInvoices = () => (USE_MOCK ? mockApi.getInvoices() : get('/invoices'));
+export const getInvoices = () => (isMockFor('invoices') ? mockApi.getInvoices() : get('/invoices'));
 
-// ---- OSB Başvuru ----
+// ---- Başvuru & Evrak Takip ----
 
 // GET /api/applications/types -> { data: [{ id, ad, aciklama, sik }] }
 export const getApplicationTypes = () =>
@@ -52,13 +55,17 @@ export const getApplicationTypes = () =>
     (r) => r.data
   );
 
-// GET /api/applications -> { data: [...] }
+// GET /api/applications -> { data: [{ id, evrakNo, evrakTipi, konu, tarih, durum, kanal,
+//   talepDosyalari: [{ id, ad, not? }], cevapDosyalari: [...] }] }  (not: gönderme türü, ör. Islak İmza)
+//   kanal: 'portal' | 'dilekce' | 'osb' (osb: firmanın başvurusu olmadan OSB'nin gönderdiği evrak)
 export const getApplications = () =>
-  (USE_MOCK ? mockApi.getApplications() : get('/applications')).then((r) => r.data);
+  (isMockFor('applications') ? mockApi.getApplications() : get('/applications')).then(
+    (r) => r.data
+  );
 
 // POST /api/applications (multipart/form-data: turId, konu, detay, files[]) -> { id, evrakNo }
 export const submitApplication = ({ turId, konu, detay, files }) => {
-  if (USE_MOCK) return mockApi.createApplication({ turId, konu, detay, files });
+  if (isMockFor('applicationSubmit')) return mockApi.createApplication({ turId, konu, detay, files });
   const form = new FormData();
   form.append('turId', String(turId));
   form.append('konu', konu);
@@ -71,7 +78,7 @@ export const submitApplication = ({ turId, konu, detay, files }) => {
 
 // GET /api/kavaleto -> { data: [...] }
 export const getKavaletoList = () =>
-  (USE_MOCK ? mockApi.getKavaleto() : get('/kavaleto')).then((r) => r.data);
+  (isMockFor('kavaleto') ? mockApi.getKavaleto() : get('/kavaleto')).then((r) => r.data);
 
 // ---- Firmam ----
 
@@ -89,34 +96,42 @@ export const getIsgaliye = () =>
 
 // GET /api/notifications -> { data: [...] }
 export const getNotifications = () =>
-  (USE_MOCK ? mockApi.getNotifications() : get('/notifications')).then((r) => r.data);
+  (isMockFor('notifications') ? mockApi.getNotifications() : get('/notifications')).then(
+    (r) => r.data
+  );
 
 // POST /api/notifications/mark-read -> 204
 export const markAllNotificationsAsRead = () =>
-  USE_MOCK ? mockApi.markAllNotificationsRead() : post('/notifications/mark-read');
+  isMockFor('notifications')
+    ? mockApi.markAllNotificationsRead()
+    : post('/notifications/mark-read');
 
 // ---- Bilgilendirmeler ----
 
 // GET /api/kep -> { data: [...] }
-export const getKepMessages = () => (USE_MOCK ? mockApi.getKep() : get('/kep')).then((r) => r.data);
+export const getKepMessages = () =>
+  (isMockFor('kep') ? mockApi.getKep() : get('/kep')).then((r) => r.data);
 
 // GET /api/messages -> { data: [...] }  (firmaya gönderilen SMS ve e-postalar)
 export const getSentMessages = () =>
-  (USE_MOCK ? mockApi.getMessages() : get('/messages')).then((r) => r.data);
+  (isMockFor('messages') ? mockApi.getMessages() : get('/messages')).then((r) => r.data);
 
 // ---- Dosya indirme ----
 // İndirmeler cookie ile yetkilendirilen düz GET isteğidir. Mock modda gerçek dosya yoktur (null döner).
 // Backend her istekte dosyanın oturumdaki firmaya ait olduğunu kontrol eder.
 
-const fileUrl = (path) => (USE_MOCK ? null : buildApiUrl(path));
+const fileUrl = (endpoint, path) => (isMockFor(endpoint) ? null : buildApiUrl(path));
 
 export const fileUrls = {
-  invoicePdf: (invoiceId) => fileUrl(`/invoices/${encodeURIComponent(invoiceId)}/pdf`),
+  invoicePdf: (invoiceId) =>
+    isMockFor('invoices') ? null : buildApiUrl(`/invoices/${encodeURIComponent(invoiceId)}/pdf`),
   applicationFile: (applicationId, fileId) =>
-    fileUrl(
-      `/applications/${encodeURIComponent(applicationId)}/files/${encodeURIComponent(fileId)}`
-    ),
-  kavaletoPdf: (kavaletoId) => fileUrl(`/kavaleto/${encodeURIComponent(kavaletoId)}/pdf`),
+    isMockFor('applications')
+      ? null
+      : buildApiUrl(
+          `/applications/${encodeURIComponent(applicationId)}/files/${encodeURIComponent(fileId)}`
+        ),
+  kavaletoPdf: (kavaletoId) => fileUrl('kavaleto', `/kavaleto/${encodeURIComponent(kavaletoId)}/pdf`),
   isgaliyeFile: (kayitId, fileId) =>
     isMockFor('isgaliye')
       ? null
@@ -126,5 +141,5 @@ export const fileUrls = {
   alertFile: (fileId) =>
     isMockFor('alerts') ? null : buildApiUrl(`/alerts/files/${encodeURIComponent(fileId)}`),
   kepAttachment: (kepId, fileId) =>
-    fileUrl(`/kep/${encodeURIComponent(kepId)}/files/${encodeURIComponent(fileId)}`),
+    fileUrl('kep', `/kep/${encodeURIComponent(kepId)}/files/${encodeURIComponent(fileId)}`),
 };

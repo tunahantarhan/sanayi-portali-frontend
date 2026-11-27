@@ -44,6 +44,8 @@ export const tenantConfig = {
 
   // Yan menü. `to` iç sayfa, `href` dış bağlantıdır. `icon` değerleri Layout.jsx'teki ikon listesindedir.
   // `keywords`: üst bardaki aramada sayfayı bulduran ek kelimeler.
+  // `requires`: sayfanın veri aldığı uçlar (api.js). Gerçek veriyle çalışan sürümde bunların hiçbiri
+  // bağlı değilse sayfa menüden ve aramadan kalkar, adresi açılırsa "henüz açılmadı" bilgisi görünür.
   menu: [
     {
       to: '/panel',
@@ -77,18 +79,20 @@ export const tenantConfig = {
       to: '/panel/kavaleto',
       label: 'Kavaleto İşlemleri',
       icon: 'truck',
+      requires: ['kavaleto'],
       keywords: ['araç', 'nakliye'],
     },
     {
       to: '/panel/basvurular',
-      label: 'OSB Başvuru',
+      label: 'Başvuru & Evrak Takip',
       icon: 'send',
-      keywords: ['başvuru', 'evrak', 'talep', 'dilekçe', 'takip'],
+      keywords: ['başvuru', 'evrak', 'talep', 'dilekçe', 'takip', 'osb', 'yazı'],
     },
     {
       to: '/panel/bilgilendirmeler',
       label: 'Bilgilendirmeler',
       icon: 'mail',
+      requires: ['kep', 'messages'],
       keywords: ['kep', 'sms', 'e-posta', 'mesaj', 'tebligat'],
     },
     {

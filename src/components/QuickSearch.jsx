@@ -1,7 +1,7 @@
 import { forwardRef, useId, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ExternalLink, Search } from 'lucide-react';
-import { tenantConfig } from '../config';
+import { visibleMenu } from '../utils/availability';
 
 // Üst bardaki arama: menüdeki sayfaları ve config'teki anahtar kelimeleri arar.
 // Veri araması (fatura no, evrak no...) backend/servis desteği gelince eklenebilir.
@@ -17,7 +17,7 @@ const normalize = (text) =>
     .replace(/ö/g, 'o')
     .replace(/ç/g, 'c');
 
-const ENTRIES = tenantConfig.menu.map((item) => ({
+const ENTRIES = visibleMenu.map((item) => ({
   ...item,
   tokens: normalize([item.label, ...(item.keywords || [])].join(' '))
     .split(/[^a-z0-9]+/)

@@ -246,7 +246,7 @@ export default function Firmam() {
                     </span>
                   </div>
                   <p className='mt-2 rounded-xl border border-gray-100 bg-gray-50 p-3 text-xs text-gray-500'>
-                    Süre bitiminden önce arıtma tesisi parametre değerlerinizle birlikte OSB Başvuru
+                    Süre bitiminden önce arıtma tesisi parametre değerlerinizle birlikte Başvuru & Evrak Takip
                     ekranından yenileme başvurusu yapmanız gerekmektedir.
                   </p>
                 </div>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
-import { Outlet, NavLink, useNavigate } from 'react-router-dom';
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   Menu,
   Home,
@@ -22,9 +22,10 @@ import {
 import { tenantConfig } from '../config';
 import { useAuth } from '../auth/AuthContext';
 import { getNotifications, markAllNotificationsAsRead } from '../services/api';
-import { USE_MOCK, HAS_DEV_LIVE } from '../services/http';
+import { USE_MOCK, HAS_LIVE, isUnavailable } from '../services/http';
 import { formatRelative } from '../utils/format';
-import { LoadingState } from './ui/PageState';
+import { visibleMenu, isPathHidden } from '../utils/availability';
+import { LoadingState, EmptyState } from './ui/PageState';
 import QuickSearch from './QuickSearch';
 
 const firmaLogo = tenantConfig.logo;
@@ -40,6 +41,9 @@ const MENU_ICONS = {
   briefcase: Briefcase,
   wallet: Wallet,
 };
+
+// Bildirim servisi bağlanmadan gerçek veriyle çalışan sürümde zil gösterilmez
+const SHOW_NOTIFICATIONS = !isUnavailable('notifications');
 
 const navClass = ({ isActive }) =>
   `flex items-center rounded-xl px-4 py-3 font-medium transition-all duration-200 ${
@@ -69,6 +73,7 @@ export default function Layout() {
   const mobileProfileBtnRef = useRef(null);
 
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { firma, signOut } = useAuth();
 
   useEffect(() => {
@@ -93,6 +98,7 @@ export default function Layout() {
   }, [isMobileSearchOpen]);
 
   useEffect(() => {
+    if (!SHOW_NOTIFICATIONS) return;
     getNotifications()
       .then(setNotifications)
       .catch(() => setNotifications([]));
@@ -176,6 +182,7 @@ export default function Layout() {
              </button>
              
              {/* Mobil Bildirim Butonu */}
+             {SHOW_NOTIFICATIONS && (
              <button 
                ref={mobileNotifBtnRef}
                onClick={(e) => {
@@ -193,6 +200,7 @@ export default function Layout() {
                  </span>
                )}
              </button>
+             )}
 
              {/* Mobil Profil Butonu */}
              <button 
@@ -359,7 +367,7 @@ export default function Layout() {
             Ana Menü
           </p>
           
-          {tenantConfig.menu.map((item) => {
+          {visibleMenu.map((item) => {
             const Icon = MENU_ICONS[item.icon] || FileText;
             if (item.href) {
               return (
@@ -393,18 +401,10 @@ export default function Layout() {
           })}
         </nav>
 
-        {USE_MOCK && (
+        {/* Gerçek veriyle çalışan sürümde örnek veri gösterilmediği için bu not yalnızca demoda */}
+        {USE_MOCK && !HAS_LIVE && (
           <div className="m-4 rounded-xl border border-dashed border-amber-300 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
-            {HAS_DEV_LIVE ? (
-              <>
-                <strong>Karma mod (geliştirme):</strong> Bazı ekranlar ERP'den gerçek veri alıyor,
-                diğerleri örnek veridir.
-              </>
-            ) : (
-              <>
-                <strong>Demo modu:</strong> Veriler örnektir, gerçek firma verisi değildir.
-              </>
-            )}
+            <strong>Demo modu:</strong> Veriler örnektir, gerçek firma verisi değildir.
           </div>
         )}
       </aside>
@@ -420,6 +420,7 @@ export default function Layout() {
           <div className="flex items-center space-x-5">
             
             {/* Masaüstü Bildirim Zili & Popover */}
+            {SHOW_NOTIFICATIONS && (
             <div className="relative" ref={desktopNotificationRef}>
               <button 
                 onClick={(e) => {
@@ -494,6 +495,7 @@ export default function Layout() {
                 </div>
               </div>
             </div>
+            )}
 
             {/* Profil Dropdown (Masaüstü) */}
             <div className="relative" ref={desktopDropdownRef}>
@@ -544,9 +546,13 @@ export default function Layout() {
         {/* Sayfa İçeriği & Footer Alanı */}
         <div className="flex-1 overflow-x-hidden overflow-y-auto p-4 md:p-8 bg-background relative flex flex-col justify-between">
           <div className="flex-1">
-            <Suspense fallback={<LoadingState />}>
-              <Outlet />
-            </Suspense>
+            {isPathHidden(pathname) ? (
+              <EmptyState text="Bu bölüm henüz kullanıma açılmadı." className="py-24" />
+            ) : (
+              <Suspense fallback={<LoadingState />}>
+                <Outlet />
+              </Suspense>
+            )}
           </div>
 
           <footer className="mt-12 border-t border-gray-200/70 pt-6 pb-2 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-400">

@@ -55,9 +55,10 @@ export const getApplicationTypes = () =>
     (r) => r.data
   );
 
-// GET /api/applications -> { data: [{ id, evrakNo, evrakTipi, konu, tarih, durum, kanal,
-//   talepDosyalari: [{ id, ad, not? }], cevapDosyalari: [...] }] }  (not: gönderme türü, ör. Islak İmza)
-//   kanal: 'portal' | 'dilekce' | 'osb' (osb: firmanın başvurusu olmadan OSB'nin gönderdiği evrak)
+// GET /api/applications -> { data: [{ id, evrakNo, evrakTipi, konu, tarih, durum, gun, kanal,
+//   talepDosyalari: [{ id, ad }], cevapDosyalari: [...] }] }
+//   durum: 'islemde' (Açık) | 'kapali' (Kapandı); gun: açık kalınan gün, kapanan evrakta 0
+//   kanal: 'portal' | 'dilekce' | 'osb' | null (osb: firmanın başvurusu olmadan OSB'nin gönderdiği evrak)
 export const getApplications = () =>
   (isMockFor('applications') ? mockApi.getApplications() : get('/applications')).then(
     (r) => r.data

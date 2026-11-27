@@ -172,7 +172,7 @@ const ALERT_SOURCES = {
   },
 };
 
-// Başvurular (OSB Başvuru > Başvuru Takip). POST henüz bağlı değil (Ahmet Bey onayından sonra).
+// Başvurular (Başvuru & Evrak Takip). POST henüz bağlı değil (ERP'de "portal" seçeneği bekleniyor).
 const EVRAK = {
   list: (firmaId) => `/api/v1/evrak/${firmaId}`,
   file: (evrakId, detayId) => `/api/v1/evrak-dosya/${evrakId}/${detayId}`,
@@ -439,7 +439,7 @@ const dataRoutes = {
     load: loadIsgaliye,
   },
 
-  // -> { data: [{ id, evrakNo, evrakTipi, konu, tarih, durum, acan, talepDosyalari, cevapDosyalari }] }
+  // -> { data: [{ id, evrakNo, evrakTipi, konu, tarih, durum, gun, kanal, talepDosyalari, cevapDosyalari }] }
   '/api/applications': {
     needsFirmaId: true,
     load: loadApplications,
@@ -533,7 +533,7 @@ const EXPECTED_FIELDS = {
   ],
   borc: ['id', 'tarih', 'cari_no', 'veri', 'bakiye', 'finans', 'evrak_sayi', 'dosyalar'],
   dbs: ['id', 'tarih', 'cari_no', 'veri', 'dbs', 'evrak_sayi', 'dosyalar'],
-  evrak: ['id', 'evrak_no', 'evrak_konusu', 'evrak_tipi_isim', 'durum_text', 'gelen_t', 'dosyalar'],
+  evrak: ['id', 'evrak_no', 'evrak_konusu', 'evrak_tipi_isim', 'durum_text', 'gun', 'gelen_t', 'sportal_gelen', 'dosyalar'],
 };
 
 const SOURCE_NAMES = {

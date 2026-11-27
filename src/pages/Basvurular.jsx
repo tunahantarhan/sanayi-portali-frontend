@@ -37,14 +37,15 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const MAX_FILES = 10;
 const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png'];
 
+// Evrak durumu yalnızca Açık / Kapandı (Ahmet Bey, 27 Kasım); anahtarlar sözleşmedeki gibi.
 const STATUS = {
   islemde: {
-    label: 'İşlemde',
+    label: 'Açık',
     icon: Clock,
     className: 'bg-blue-50 text-blue-700 ring-blue-600/20',
   },
   kapali: {
-    label: 'Kapalı',
+    label: 'Kapandı',
     icon: CheckCircle2,
     className: 'bg-gray-100 text-gray-700 ring-gray-500/20',
   },
@@ -55,6 +56,7 @@ const SORTERS = {
   evrakTipi: (a) => a.evrakTipi,
   tarih: (a) => toTimestamp(a.tarih),
   durum: (a) => a.durum,
+  gun: (a) => a.gun ?? -1,
 };
 
 // Takip listesinin sekmeleri: firmanın kendi başvuruları (portal + dilekçe) ve OSB'nin firmanın
@@ -116,7 +118,7 @@ function FileList({ files, applicationId }) {
         <FileLink
           key={f.id}
           url={fileUrls.applicationFile(applicationId, f.id)}
-          label={f.not ? `${f.ad} · ${f.not}` : f.ad}
+          label={f.ad}
           fileName={f.ad}
           className='max-w-[220px] text-xs'
         />
@@ -670,8 +672,8 @@ export default function Basvurular() {
           <div className='mb-4 flex flex-wrap gap-2'>
             {[
               { key: 'tumu', label: 'Tümü' },
-              { key: 'islemde', label: 'İşlemde' },
-              { key: 'kapali', label: 'Kapalı' },
+              { key: 'islemde', label: STATUS.islemde.label },
+              { key: 'kapali', label: STATUS.kapali.label },
             ].map((f) => (
               <button
                 key={f.key}
@@ -724,6 +726,14 @@ export default function Basvurular() {
                         >
                           Durum
                         </SortableTh>
+                        <SortableTh
+                          k='gun'
+                          sortConfig={sortConfig}
+                          onSort={(k) => setSortConfig(nextSort(sortConfig, k))}
+                          align='right'
+                        >
+                          Gün
+                        </SortableTh>
                         <th
                           scope='col'
                           className='px-6 py-4 text-left text-sm font-semibold text-gray-900'
@@ -735,7 +745,7 @@ export default function Basvurular() {
                     <tbody className='divide-y divide-gray-100 bg-white'>
                       {applications.loading ? (
                         <tr>
-                          <td colSpan={5} className='py-12 text-center text-sm text-gray-500'>
+                          <td colSpan={6} className='py-12 text-center text-sm text-gray-500'>
                             <div className='flex items-center justify-center gap-2'>
                               <Loader2 className='h-5 w-5 animate-spin text-brand' />
                               <span>Başvurular yükleniyor...</span>
@@ -744,10 +754,10 @@ export default function Basvurular() {
                         </tr>
                       ) : visibleApplications.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className='py-12 text-center text-sm text-gray-500'>
+                          <td colSpan={6} className='py-12 text-center text-sm text-gray-500'>
                             {isOsbTab
                               ? "OSB'den gelen evrak bulunmamaktadır."
-                              : 'Kayıtlı başvuru bulunmamaktadır.'}
+                              : 'Kayıtlı evrak bulunmamaktadır.'}
                           </td>
                         </tr>
                       ) : (
@@ -775,6 +785,10 @@ export default function Basvurular() {
                             </td>
                             <td className='whitespace-nowrap px-6 py-4'>
                               <StatusBadge status={app.durum} />
+                            </td>
+                            {/* Kapanan evrakta gün her zaman 0 (Ahmet Bey, 27 Kasım) */}
+                            <td className='whitespace-nowrap px-6 py-4 text-right text-sm tabular-nums text-gray-600'>
+                              {app.gun ?? '—'}
                             </td>
                             {/* Talep ve cevap ayrı sütunlarda değil: ERP'deki dosya türü (gelen/giden)
                                 eski kayıtlarda güvenilir değil, firmanın formu "cevap", OSB'nin yazısı

@@ -127,6 +127,7 @@ export const mockApi = {
         detay,
         tarih: yyyyMmDd,
         durum: 'islemde',
+        gun: 0,
         kanal: 'portal',
         talepDosyalari: files.map((f, i) => ({ id: `${id}-${i + 1}`, ad: f.name })),
         cevapDosyalari: [],

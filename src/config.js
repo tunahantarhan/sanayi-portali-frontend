@@ -118,34 +118,17 @@ export const tenantConfig = {
     },
   ],
 
-  // Fatura grupları (sekmeler). `tipler`, Logo dosya adındaki fatura tipi kodlarıdır.
-  // `tipler: null` olan grup, başka gruba girmeyen bütün tipleri toplar (KAV dahil); boşsa sekmesi görünmez.
+  // Fatura grupları (sekmeler), bu sırayla; ilki açılışta seçilidir, "Tümü" sekmesi en sonda.
+  // `tipler`, Logo dosya adındaki fatura tipi kodlarıdır. `digerleri: true` olan grup, başka gruba
+  // girmeyen bütün tipleri de toplar (KAV dahil). Listede faturanın türü olarak grubun adı yazar.
   invoiceGroups: [
     { key: 'elektrik_dogalgaz', label: 'Elektrik & Doğalgaz', tipler: ['ELK', 'GAZ'] },
-    { key: 'su_diger', label: 'Su ve Atık Su', tipler: ['SUK', 'ART'] },
+    { key: 'su_diger', label: 'Su ve Diğer', tipler: ['SUK', 'ART'], digerleri: true },
     { key: 'ilave', label: 'İlave Faturalar', tipler: ['YON', 'COP'] },
-    { key: 'diger', label: 'Diğer', tipler: null },
   ],
 
-  // Faturalarda ve ana sayfa grafiğinde gösterilecek son ay sayısı (Ahmet Bey: "son 12 ay yeterli").
+  // Faturalarda gösterilecek son ay sayısı (Ahmet Bey: "son 12 ay yeterli").
   invoiceMonths: 12,
-
-  // Ana sayfadaki fatura kartları ve grafik serileri: hangi fatura tipleri hangi kartta toplanır.
-  dashboardInvoiceSeries: [
-    { key: 'elektrik', label: 'Elektrik', tipler: ['ELK'] },
-    { key: 'su', label: 'Su', tipler: ['SUK', 'ART'] },
-    { key: 'dogalgaz', label: 'Doğalgaz', tipler: ['GAZ'] },
-  ],
-
-  invoiceTypeLabels: {
-    ELK: 'Elektrik',
-    GAZ: 'Doğalgaz',
-    SUK: 'Su',
-    ART: 'Atık Su',
-    YON: 'Yönetim Gideri',
-    COP: 'Çöp',
-    KAV: 'Kavaleto',
-  },
 
   // Başvuru ekranında öne çıkarılacak tür sayısı (kalanlar accordion içinde)
   popularApplicationTypeCount: 4,

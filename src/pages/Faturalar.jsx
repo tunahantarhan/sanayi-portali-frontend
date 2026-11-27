@@ -18,7 +18,7 @@ import { ErrorState } from '../components/ui/PageState';
 import { formatCurrency, formatDate, formatPeriod, toTimestamp } from '../utils/format';
 import Pagination from '../components/ui/Pagination';
 import usePagination from '../hooks/usePagination';
-import { groupOfType, recentInvoices } from '../utils/invoices';
+import { groupOfType, invoiceGroup, recentInvoices } from '../utils/invoices';
 
 const ALL = 'tumu';
 
@@ -41,7 +41,7 @@ const STATUS = {
 };
 
 const SORTERS = {
-  tip: (inv) => tenantConfig.invoiceTypeLabels[inv.tip] || inv.tip,
+  tip: (inv) => invoiceGroup(inv.tip)?.label || inv.tip,
   donem: (inv) => inv.donem || '',
   tesisatNo: (inv) => inv.tesisatNo || '',
   sonOdeme: (inv) => toTimestamp(inv.sonOdeme),
@@ -70,7 +70,7 @@ export default function Faturalar() {
   );
   const paymentEnabled = data?.odemeAktif ?? tenantConfig.features.payment;
 
-  const [activeTab, setActiveTab] = useState(ALL);
+  const [activeTab, setActiveTab] = useState(tenantConfig.invoiceGroups[0]?.key ?? ALL);
   const [selectedInvoices, setSelectedInvoices] = useState([]);
   const [sortConfig, setSortConfig] = useState({ key: 'donem', direction: 'desc' });
 
@@ -78,11 +78,6 @@ export default function Faturalar() {
   const [statusFilter, setStatusFilter] = useState(ALL);
   const [minAmount, setMinAmount] = useState('');
   const [maxAmount, setMaxAmount] = useState('');
-
-  // "Diğer" gibi toplayıcı grup yalnızca faturası varsa sekme olarak görünür
-  const visibleGroups = tenantConfig.invoiceGroups.filter(
-    (g) => g.tipler || invoices.some((inv) => groupOfType(inv.tip) === g.key)
-  );
 
   const hasStatus = invoices.some((inv) => inv.durum);
   const hasTesisat = invoices.some((inv) => inv.tesisatNo);
@@ -257,8 +252,8 @@ export default function Faturalar() {
       </div>
 
       {/* Fatura grupları */}
-      <div className='mb-6 flex w-full max-w-3xl flex-wrap gap-1 rounded-xl bg-gray-100/80 p-1'>
-        {[{ key: ALL, label: 'Tümü' }, ...visibleGroups].map((tab) => (
+      <div className='mb-6 flex w-full max-w-2xl flex-wrap gap-1 rounded-xl bg-gray-100/80 p-1'>
+        {[...tenantConfig.invoiceGroups, { key: ALL, label: 'Tümü' }].map((tab) => (
           <button
             key={tab.key}
             onClick={() => {
@@ -349,7 +344,7 @@ export default function Faturalar() {
                           </td>
                         )}
                         <td className='whitespace-nowrap px-6 py-4 text-sm font-medium text-gray-900'>
-                          {tenantConfig.invoiceTypeLabels[invoice.tip] || invoice.tip}
+                          {invoiceGroup(invoice.tip)?.label || invoice.tip}
                         </td>
                         <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
                           {formatPeriod(invoice.donem)}

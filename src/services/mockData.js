@@ -237,7 +237,7 @@ export const mockInvoices = {
       tutar: 14200.0,
       durum: 'odendi',
     },
-    // Ana sayfa grafiği için daha eski aylar (4-13 ay önce); 13 ay öncesi son 12 ayın dışında kalır.
+    // Daha eski aylar (4-13 ay önce); 13 ay öncesi Faturalar listesindeki son 12 ayın dışında kalır.
     ...[4, 5, 6, 7, 8, 9, 10, 11, 12, 13].flatMap((n, i) => [
       {
         id: `f-elk-${n}`,

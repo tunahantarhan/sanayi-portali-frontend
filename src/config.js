@@ -119,11 +119,22 @@ export const tenantConfig = {
   ],
 
   // Fatura grupları (sekmeler). `tipler`, Logo dosya adındaki fatura tipi kodlarıdır.
-  // KAV (kavaleto) faturaları Kavaleto sayfasında gösterildiği için burada yer almaz.
+  // `tipler: null` olan grup, başka gruba girmeyen bütün tipleri toplar (KAV dahil); boşsa sekmesi görünmez.
   invoiceGroups: [
     { key: 'elektrik_dogalgaz', label: 'Elektrik & Doğalgaz', tipler: ['ELK', 'GAZ'] },
-    { key: 'su_diger', label: 'Su ve Diğer Giderler', tipler: ['SUK', 'ART'] },
+    { key: 'su_diger', label: 'Su ve Atık Su', tipler: ['SUK', 'ART'] },
     { key: 'ilave', label: 'İlave Faturalar', tipler: ['YON', 'COP'] },
+    { key: 'diger', label: 'Diğer', tipler: null },
+  ],
+
+  // Faturalarda ve ana sayfa grafiğinde gösterilecek son ay sayısı (Ahmet Bey: "son 12 ay yeterli").
+  invoiceMonths: 12,
+
+  // Ana sayfadaki fatura kartları ve grafik serileri: hangi fatura tipleri hangi kartta toplanır.
+  dashboardInvoiceSeries: [
+    { key: 'elektrik', label: 'Elektrik', tipler: ['ELK'] },
+    { key: 'su', label: 'Su', tipler: ['SUK', 'ART'] },
+    { key: 'dogalgaz', label: 'Doğalgaz', tipler: ['GAZ'] },
   ],
 
   invoiceTypeLabels: {

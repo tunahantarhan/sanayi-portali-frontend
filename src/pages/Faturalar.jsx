@@ -16,6 +16,9 @@ import FileLink from '../components/ui/FileLink';
 import SortableTh from '../components/ui/SortableTh';
 import { ErrorState } from '../components/ui/PageState';
 import { formatCurrency, formatDate, formatPeriod, toTimestamp } from '../utils/format';
+import Pagination from '../components/ui/Pagination';
+import usePagination from '../hooks/usePagination';
+import { groupOfType, recentInvoices } from '../utils/invoices';
 
 const ALL = 'tumu';
 
@@ -36,9 +39,6 @@ const STATUS = {
     className: 'bg-red-50 text-red-700 ring-red-600/10',
   },
 };
-
-// Fatura tipinden (ELK, GAZ...) config'teki grubu bulur
-const groupOfType = (tip) => tenantConfig.invoiceGroups.find((g) => g.tipler.includes(tip))?.key;
 
 const SORTERS = {
   tip: (inv) => tenantConfig.invoiceTypeLabels[inv.tip] || inv.tip,
@@ -65,22 +65,29 @@ function StatusBadge({ status }) {
 export default function Faturalar() {
   const { data, loading, error, reload } = useApi(getInvoices);
   const invoices = useMemo(
-    () => (data?.data || []).filter((inv) => groupOfType(inv.tip)), // KAV gibi grupsuz tipler bu sayfada değil
+    () => recentInvoices(data?.data).filter((inv) => groupOfType(inv.tip)),
     [data]
   );
   const paymentEnabled = data?.odemeAktif ?? tenantConfig.features.payment;
 
   const [activeTab, setActiveTab] = useState(ALL);
   const [selectedInvoices, setSelectedInvoices] = useState([]);
-  const [sortConfig, setSortConfig] = useState({ key: 'sonOdeme', direction: 'desc' });
+  const [sortConfig, setSortConfig] = useState({ key: 'donem', direction: 'desc' });
 
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState(ALL);
   const [minAmount, setMinAmount] = useState('');
   const [maxAmount, setMaxAmount] = useState('');
 
+  // "Diğer" gibi toplayıcı grup yalnızca faturası varsa sekme olarak görünür
+  const visibleGroups = tenantConfig.invoiceGroups.filter(
+    (g) => g.tipler || invoices.some((inv) => groupOfType(inv.tip) === g.key)
+  );
+
   const hasStatus = invoices.some((inv) => inv.durum);
   const hasTesisat = invoices.some((inv) => inv.tesisatNo);
+  // Klasörden okunan faturalarda son ödeme tarihi yok (dosya adında bulunmuyor)
+  const hasDueDate = invoices.some((inv) => inv.sonOdeme);
 
   const handleSort = (key) => {
     const direction = sortConfig.key === key && sortConfig.direction === 'asc' ? 'desc' : 'asc';
@@ -115,6 +122,11 @@ export default function Faturalar() {
     return list;
   }, [invoices, activeTab, statusFilter, minAmount, maxAmount, sortConfig]);
 
+  const invoicePages = usePagination(
+    processedInvoices,
+    [activeTab, statusFilter, minAmount, maxAmount, sortConfig.key, sortConfig.direction].join('|')
+  );
+
   const payable = processedInvoices.filter((inv) => inv.durum !== 'odendi');
 
   const handleSelectAll = (e) => {
@@ -131,7 +143,8 @@ export default function Faturalar() {
     .filter((inv) => selectedInvoices.includes(inv.id))
     .reduce((sum, inv) => sum + (inv.tutar || 0), 0);
 
-  const columnCount = 5 + (paymentEnabled ? 1 : 0) + (hasStatus ? 1 : 0) + (hasTesisat ? 1 : 0);
+  const columnCount =
+    4 + (paymentEnabled ? 1 : 0) + (hasStatus ? 1 : 0) + (hasTesisat ? 1 : 0) + (hasDueDate ? 1 : 0);
 
   return (
     <div className='relative mx-auto max-w-7xl pb-24'>
@@ -149,7 +162,8 @@ export default function Faturalar() {
         <div>
           <h1 className='text-2xl font-bold text-gray-800'>Faturalar</h1>
           <p className='mt-1 text-sm text-gray-500'>
-            Faturalarınızı inceleyin, başlığa tıklayarak sıralayın ve PDF olarak indirin.
+            Son {tenantConfig.invoiceMonths} ayın faturalarını inceleyin, başlığa tıklayarak sıralayın
+            ve PDF olarak indirin.
           </p>
         </div>
 
@@ -243,8 +257,8 @@ export default function Faturalar() {
       </div>
 
       {/* Fatura grupları */}
-      <div className='mb-6 flex w-full max-w-2xl flex-wrap gap-1 rounded-xl bg-gray-100/80 p-1'>
-        {[{ key: ALL, label: 'Tümü' }, ...tenantConfig.invoiceGroups].map((tab) => (
+      <div className='mb-6 flex w-full max-w-3xl flex-wrap gap-1 rounded-xl bg-gray-100/80 p-1'>
+        {[{ key: ALL, label: 'Tümü' }, ...visibleGroups].map((tab) => (
           <button
             key={tab.key}
             onClick={() => {
@@ -284,7 +298,7 @@ export default function Faturalar() {
                   <SortableTh sortConfig={sortConfig} onSort={handleSort} k='tip'>Fatura Türü</SortableTh>
                   <SortableTh sortConfig={sortConfig} onSort={handleSort} k='donem'>Dönem</SortableTh>
                   {hasTesisat && <SortableTh sortConfig={sortConfig} onSort={handleSort} k='tesisatNo'>Tesisat No</SortableTh>}
-                  <SortableTh sortConfig={sortConfig} onSort={handleSort} k='sonOdeme'>Son Ödeme</SortableTh>
+                  {hasDueDate && <SortableTh sortConfig={sortConfig} onSort={handleSort} k='sonOdeme'>Son Ödeme</SortableTh>}
                   {hasStatus && <SortableTh sortConfig={sortConfig} onSort={handleSort} k='durum'>Durum</SortableTh>}
                   <SortableTh sortConfig={sortConfig} onSort={handleSort} k='tutar' align='right'>
                     Tutar
@@ -311,7 +325,7 @@ export default function Faturalar() {
                     </td>
                   </tr>
                 ) : (
-                  processedInvoices.map((invoice, index) => {
+                  invoicePages.pageItems.map((invoice, index) => {
                     const isPayable = invoice.durum !== 'odendi';
                     const isSelected = selectedInvoices.includes(invoice.id);
                     return (
@@ -345,9 +359,11 @@ export default function Faturalar() {
                             {invoice.tesisatNo || '—'}
                           </td>
                         )}
-                        <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
-                          {formatDate(invoice.sonOdeme)}
-                        </td>
+                        {hasDueDate && (
+                          <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
+                            {formatDate(invoice.sonOdeme)}
+                          </td>
+                        )}
                         {hasStatus && (
                           <td className='whitespace-nowrap px-6 py-4'>
                             <StatusBadge status={invoice.durum} />
@@ -360,7 +376,7 @@ export default function Faturalar() {
                           <FileLink
                             url={fileUrls.invoicePdf(invoice.id)}
                             label='PDF'
-                            fileName={`${invoice.tip}_${invoice.donem}.pdf`}
+                            fileName={`${invoice.tip}_${invoice.donem}${invoice.tesisatNo ? `_${invoice.tesisatNo}` : ''}.pdf`}
                           />
                         </td>
                       </tr>
@@ -371,6 +387,7 @@ export default function Faturalar() {
             </table>
           </div>
         )}
+        <Pagination pagination={invoicePages} />
       </div>
 
       {/* Toplu ödeme çubuğu (yalnızca ödeme açıkken) */}

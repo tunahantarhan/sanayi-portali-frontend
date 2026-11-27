@@ -28,21 +28,6 @@ export const mockFirm = {
 };
 
 export const mockDashboard = {
-  tuketim: {
-    buAy: {
-      elektrik: { miktar: 12450, birim: 'kWh', abonelik: true },
-      su: { miktar: null, birim: 'm³', abonelik: false }, // Su aboneliği olmayan firma senaryosu
-      dogalgaz: { miktar: 980, birim: 'kWh', abonelik: true },
-    },
-    son12Ay: [
-      11000, 11500, 10800, 10200, 12100, 13500, 14200, 14000, 12450, 11800, 11200, 12450,
-    ].map((elektrik, i) => ({
-      ay: month(11 - i),
-      elektrik,
-      su: null,
-      dogalgaz: [1200, 1400, 1100, 800, 600, 400, 350, 380, 520, 760, 900, 980][i],
-    })),
-  },
   duyurular: [
     {
       id: 1,
@@ -234,6 +219,49 @@ export const mockInvoices = {
       tesisatNo: '1000001',
       tutar: 14200.0,
       durum: 'odendi',
+    },
+    // Ana sayfa grafiği için daha eski aylar (4-13 ay önce); 13 ay öncesi son 12 ayın dışında kalır.
+    ...[4, 5, 6, 7, 8, 9, 10, 11, 12, 13].flatMap((n, i) => [
+      {
+        id: `f-elk-${n}`,
+        tip: 'ELK',
+        donem: month(n),
+        tarih: day(-20 - n * 30),
+        sonOdeme: day(10 - n * 30),
+        tesisatNo: '1000001',
+        tutar: [13500, 12100, 10200, 10800, 11500, 11000, 12800, 13900, 14600, 15100][i],
+        durum: 'odendi',
+      },
+      {
+        id: `f-gaz-${n}`,
+        tip: 'GAZ',
+        donem: month(n),
+        tarih: day(-20 - n * 30),
+        sonOdeme: day(10 - n * 30),
+        tesisatNo: '1000002',
+        tutar: [600, 400, 350, 380, 520, 760, 900, 1150, 1400, 1250][i],
+        durum: 'odendi',
+      },
+      {
+        id: `f-suk-${n}`,
+        tip: 'SUK',
+        donem: month(n),
+        tarih: day(-20 - n * 30),
+        sonOdeme: day(10 - n * 30),
+        tesisatNo: '1000003',
+        tutar: [340.2, 365.8, 390.1, 402.5, 371.3, 333.9, 318.4, 305.6, 296.7, 310.2][i],
+        durum: 'odendi',
+      },
+    ]),
+    {
+      id: 'f-kav-1',
+      tip: 'KAV',
+      donem: month(1),
+      tarih: day(-25),
+      sonOdeme: day(5),
+      tesisatNo: '200-001',
+      tutar: 4.5,
+      durum: 'bekliyor',
     },
   ],
 };

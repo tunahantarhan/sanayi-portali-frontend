@@ -13,18 +13,24 @@ import {
   ListFilter,
   Loader2,
   Search,
-  Building2,
-  User,
   Star,
+  Info,
 } from 'lucide-react';
 import { getApplicationTypes, getApplications, submitApplication, fileUrls } from '../services/api';
 import { tenantConfig } from '../config';
+import { isUnavailable } from '../services/http';
 import useApi from '../hooks/useApi';
 import SortableTh from '../components/ui/SortableTh';
+import Pagination from '../components/ui/Pagination';
+import usePagination from '../hooks/usePagination';
 import FileLink from '../components/ui/FileLink';
 import { ErrorState, LoadingState } from '../components/ui/PageState';
 import { formatDate, formatFileSize, toTimestamp } from '../utils/format';
 import { sortList, nextSort } from '../utils/sort';
+
+// Gerçek veriyle çalışan sürümde evrak gönderimi (ERP POST) bağlanana kadar form gönderilmez;
+// aksi halde "Başvurunuz alındı" denip hiçbir yere iletilmeyen kayıt oluşur (Ahmet Bey, 26 Kasım).
+const SUBMIT_CLOSED = isUnavailable('applicationSubmit');
 
 // Dosya kuralları (backend de aynı kuralları uygular)
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -49,8 +55,16 @@ const SORTERS = {
   evrakTipi: (a) => a.evrakTipi,
   tarih: (a) => toTimestamp(a.tarih),
   durum: (a) => a.durum,
-  acan: (a) => a.acan,
 };
+
+// Takip listesinin sekmeleri: firmanın kendi başvuruları (portal + dilekçe) ve OSB'nin firmanın
+// başvurusu olmadan gönderdiği evraklar (Ahmet Bey, 26 Kasım).
+const CHANNEL_TABS = [
+  { key: 'basvuru', label: 'Başvurularım' },
+  { key: 'osb', label: "OSB'den Gelenler" },
+];
+const CHANNEL_LABELS = { portal: 'Portal', dilekce: 'Dilekçe' };
+const inChannelTab = (app, tab) => (tab === 'osb') === (app.kanal === 'osb');
 
 const EMPTY_FORM = { turId: null, konu: '', detay: '', files: [] };
 const STEPS = ['Başvuru Türü', 'Detaylar', 'Evrak & Onay'];
@@ -74,7 +88,9 @@ function TypeOption({ type, selected, onSelect }) {
       type='button'
       onClick={() => onSelect(type.id)}
       className={`w-full rounded-xl border-2 p-4 text-left transition-all ${
-        selected ? 'border-brand bg-brand/5' : 'border-gray-200 hover:border-brand/30 hover:bg-gray-50'
+        selected
+          ? 'border-brand bg-brand/5'
+          : 'border-gray-200 hover:border-brand/30 hover:bg-gray-50'
       }`}
     >
       <div className='flex items-center gap-3'>
@@ -100,9 +116,9 @@ function FileList({ files, applicationId }) {
         <FileLink
           key={f.id}
           url={fileUrls.applicationFile(applicationId, f.id)}
-          label={f.ad}
+          label={f.not ? `${f.ad} · ${f.not}` : f.ad}
           fileName={f.ad}
-          className='max-w-[180px] text-xs'
+          className='max-w-[220px] text-xs'
         />
       ))}
     </div>
@@ -130,6 +146,7 @@ export default function Basvurular() {
   // Takip
   const [sortConfig, setSortConfig] = useState({ key: 'tarih', direction: 'desc' });
   const [statusFilter, setStatusFilter] = useState('tumu');
+  const [channelTab, setChannelTab] = useState('basvuru');
 
   const typeList = useMemo(() => types.data || [], [types.data]);
   const { popularTypes, otherTypes } = useMemo(() => {
@@ -156,20 +173,39 @@ export default function Basvurular() {
   const selectedIsOther = otherTypes.some((t) => t.id === formData.turId);
 
   const appList = useMemo(() => applications.data || [], [applications.data]);
+  const channelList = useMemo(
+    () => appList.filter((a) => inChannelTab(a, channelTab)),
+    [appList, channelTab]
+  );
+  const isOsbTab = channelTab === 'osb';
   const visibleApplications = useMemo(() => {
     const filtered =
-      statusFilter === 'tumu' ? appList : appList.filter((a) => a.durum === statusFilter);
+      statusFilter === 'tumu' ? channelList : channelList.filter((a) => a.durum === statusFilter);
     return sortList(filtered, SORTERS, sortConfig);
-  }, [appList, statusFilter, sortConfig]);
+  }, [channelList, statusFilter, sortConfig]);
+
+  const appPages = usePagination(
+    visibleApplications,
+    `${channelTab}|${statusFilter}|${sortConfig.key}|${sortConfig.direction}`
+  );
 
   const counts = useMemo(
     () => ({
-      tumu: appList.length,
-      islemde: appList.filter((a) => a.durum === 'islemde').length,
-      kapali: appList.filter((a) => a.durum === 'kapali').length,
+      tumu: channelList.length,
+      islemde: channelList.filter((a) => a.durum === 'islemde').length,
+      kapali: channelList.filter((a) => a.durum === 'kapali').length,
+    }),
+    [channelList]
+  );
+  const channelCounts = useMemo(
+    () => ({
+      basvuru: appList.filter((a) => inChannelTab(a, 'basvuru')).length,
+      osb: appList.filter((a) => inChannelTab(a, 'osb')).length,
     }),
     [appList]
   );
+  // OSB'den gelen yazı yoksa alt sekmeler gösterilmez (servis şu an yalnızca portal kayıtlarını veriyor)
+  const showChannelTabs = channelCounts.osb > 0;
 
   const resetWizard = () => {
     setSubmittedEvrakNo(null);
@@ -216,6 +252,7 @@ export default function Basvurular() {
   };
 
   const handleSubmit = async () => {
+    if (SUBMIT_CLOSED) return;
     setIsSubmitting(true);
     setSubmitError('');
     try {
@@ -240,7 +277,8 @@ export default function Basvurular() {
 
   const renderStep = () => {
     if (currentStep === 1) {
-      if (types.loading) return <LoadingState text='Başvuru türleri yükleniyor...' className='h-64' />;
+      if (types.loading)
+        return <LoadingState text='Başvuru türleri yükleniyor...' className='h-64' />;
       if (types.error) return <ErrorState error={types.error} onRetry={types.reload} />;
       return (
         <div className='space-y-4'>
@@ -419,7 +457,9 @@ export default function Basvurular() {
                 <div className='flex min-w-0 items-center gap-3'>
                   <FileText className='h-5 w-5 shrink-0 text-gray-400' />
                   <span className='truncate text-sm font-medium text-gray-700'>{file.name}</span>
-                  <span className='shrink-0 text-xs text-gray-500'>({formatFileSize(file.size)})</span>
+                  <span className='shrink-0 text-xs text-gray-500'>
+                    ({formatFileSize(file.size)})
+                  </span>
                 </div>
                 <button
                   onClick={() => removeFile(index)}
@@ -458,7 +498,7 @@ export default function Basvurular() {
   return (
     <div className='mx-auto max-w-7xl'>
       <div className='mb-6'>
-        <h1 className='text-2xl font-bold text-gray-800'>OSB Başvuru</h1>
+        <h1 className='text-2xl font-bold text-gray-800'>Başvuru & Evrak Takip</h1>
         <p className='mt-1 text-sm text-gray-500'>
           Bölge müdürlüğüne yeni başvuru iletin veya başvurularınızı takip edin.
         </p>
@@ -468,7 +508,9 @@ export default function Basvurular() {
         <button
           onClick={() => handleTabSwitch('yeni')}
           className={`flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium transition-all ${
-            activeMainTab === 'yeni' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+            activeMainTab === 'yeni'
+              ? 'bg-white text-gray-900 shadow-sm'
+              : 'text-gray-500 hover:text-gray-700'
           }`}
         >
           <PlusCircle className='h-4 w-4' />
@@ -477,7 +519,9 @@ export default function Basvurular() {
         <button
           onClick={() => handleTabSwitch('takip')}
           className={`flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium transition-all ${
-            activeMainTab === 'takip' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+            activeMainTab === 'takip'
+              ? 'bg-white text-gray-900 shadow-sm'
+              : 'text-gray-500 hover:text-gray-700'
           }`}
         >
           <ListFilter className='h-4 w-4' />
@@ -520,6 +564,16 @@ export default function Basvurular() {
           </div>
         ) : (
           <div className='mx-auto max-w-3xl rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8'>
+            {SUBMIT_CLOSED && (
+              <div className='mb-6 flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-800'>
+                <Info className='mt-0.5 h-4 w-4 shrink-0' />
+                <p>
+                  Portal üzerinden başvuru gönderimi yakında açılacaktır. Bu süre içinde
+                  başvurularınızı dilekçe ile bölge müdürlüğüne iletebilir, kayda alınan
+                  evraklarınızı Başvuru Takip sekmesinden izleyebilirsiniz.
+                </p>
+              </div>
+            )}
             <div className='mb-8'>
               <div className='relative flex items-center justify-between'>
                 <div className='absolute left-0 top-1/2 h-0.5 w-full -translate-y-1/2 bg-gray-200' />
@@ -574,8 +628,14 @@ export default function Basvurular() {
               ) : (
                 <button
                   onClick={handleSubmit}
-                  disabled={isSubmitting || formData.files.length === 0}
-                  title={formData.files.length === 0 ? 'En az bir evrak yükleyiniz' : undefined}
+                  disabled={SUBMIT_CLOSED || isSubmitting || formData.files.length === 0}
+                  title={
+                    SUBMIT_CLOSED
+                      ? 'Portal üzerinden başvuru gönderimi yakında açılacaktır'
+                      : formData.files.length === 0
+                        ? 'En az bir evrak yükleyiniz'
+                        : undefined
+                  }
                   className='flex items-center gap-2 rounded-xl bg-brand px-8 py-2.5 text-sm font-medium text-white shadow-md shadow-brand/20 transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50'
                 >
                   {isSubmitting && <Loader2 className='h-4 w-4 animate-spin' />}
@@ -589,6 +649,24 @@ export default function Basvurular() {
       {/* BAŞVURU TAKİP */}
       {activeMainTab === 'takip' && (
         <>
+          {showChannelTabs && (
+            <div className='mb-4 flex gap-6 border-b border-gray-200'>
+              {CHANNEL_TABS.map((t) => (
+                <button
+                  key={t.key}
+                  onClick={() => setChannelTab(t.key)}
+                  className={`-mb-px border-b-2 px-1 pb-3 text-sm font-medium transition-colors ${
+                    channelTab === t.key
+                      ? 'border-brand text-brand'
+                      : 'border-transparent text-gray-500 hover:text-gray-700'
+                  }`}
+                >
+                  {t.label} {applications.data && `(${channelCounts[t.key]})`}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className='mb-4 flex flex-wrap gap-2'>
             {[
               { key: 'tumu', label: 'Tümü' },
@@ -613,88 +691,108 @@ export default function Basvurular() {
             {applications.error ? (
               <ErrorState error={applications.error} onRetry={applications.reload} />
             ) : (
-              <div className='overflow-x-auto'>
-                <table className='min-w-full divide-y divide-gray-200'>
-                  <thead className='select-none bg-gray-50/50'>
-                    <tr>
-                      <SortableTh k='evrakNo' sortConfig={sortConfig} onSort={(k) => setSortConfig(nextSort(sortConfig, k))}>
-                        Evrak No
-                      </SortableTh>
-                      <SortableTh k='evrakTipi' sortConfig={sortConfig} onSort={(k) => setSortConfig(nextSort(sortConfig, k))}>
-                        Evrak Tipi
-                      </SortableTh>
-                      <SortableTh k='tarih' sortConfig={sortConfig} onSort={(k) => setSortConfig(nextSort(sortConfig, k))}>
-                        Tarih
-                      </SortableTh>
-                      <SortableTh k='acan' sortConfig={sortConfig} onSort={(k) => setSortConfig(nextSort(sortConfig, k))}>
-                        Açan
-                      </SortableTh>
-                      <SortableTh k='durum' sortConfig={sortConfig} onSort={(k) => setSortConfig(nextSort(sortConfig, k))}>
-                        Durum
-                      </SortableTh>
-                      <th scope='col' className='px-6 py-4 text-left text-sm font-semibold text-gray-900'>
-                        Talep PDF
-                      </th>
-                      <th scope='col' className='px-6 py-4 text-left text-sm font-semibold text-gray-900'>
-                        Cevap PDF
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className='divide-y divide-gray-100 bg-white'>
-                    {applications.loading ? (
+              <>
+                <div className='overflow-x-auto'>
+                  <table className='min-w-full divide-y divide-gray-200'>
+                    <thead className='select-none bg-gray-50/50'>
                       <tr>
-                        <td colSpan='7' className='py-12 text-center text-sm text-gray-500'>
-                          <div className='flex items-center justify-center gap-2'>
-                            <Loader2 className='h-5 w-5 animate-spin text-brand' />
-                            <span>Başvurular yükleniyor...</span>
-                          </div>
-                        </td>
+                        <SortableTh
+                          k='evrakNo'
+                          sortConfig={sortConfig}
+                          onSort={(k) => setSortConfig(nextSort(sortConfig, k))}
+                        >
+                          Evrak No
+                        </SortableTh>
+                        <SortableTh
+                          k='evrakTipi'
+                          sortConfig={sortConfig}
+                          onSort={(k) => setSortConfig(nextSort(sortConfig, k))}
+                        >
+                          Evrak Tipi
+                        </SortableTh>
+                        <SortableTh
+                          k='tarih'
+                          sortConfig={sortConfig}
+                          onSort={(k) => setSortConfig(nextSort(sortConfig, k))}
+                        >
+                          Tarih
+                        </SortableTh>
+                        <SortableTh
+                          k='durum'
+                          sortConfig={sortConfig}
+                          onSort={(k) => setSortConfig(nextSort(sortConfig, k))}
+                        >
+                          Durum
+                        </SortableTh>
+                        <th
+                          scope='col'
+                          className='px-6 py-4 text-left text-sm font-semibold text-gray-900'
+                        >
+                          Belgeler
+                        </th>
                       </tr>
-                    ) : visibleApplications.length === 0 ? (
-                      <tr>
-                        <td colSpan='7' className='py-12 text-center text-sm text-gray-500'>
-                          Kayıtlı başvuru bulunmamaktadır.
-                        </td>
-                      </tr>
-                    ) : (
-                      visibleApplications.map((app) => (
-                        <tr key={app.id} className='align-top transition-colors hover:bg-gray-50/50'>
-                          <td className='whitespace-nowrap px-6 py-4 text-sm font-semibold text-gray-900'>
-                            {app.evrakNo}
-                          </td>
-                          <td className='px-6 py-4 text-sm text-gray-700'>
-                            <p className='font-medium'>{app.evrakTipi}</p>
-                            {app.konu && <p className='mt-0.5 text-xs text-gray-500'>{app.konu}</p>}
-                          </td>
-                          <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
-                            {formatDate(app.tarih)}
-                          </td>
-                          <td className='whitespace-nowrap px-6 py-4 text-xs text-gray-600'>
-                            {app.acan === 'osb' ? (
-                              <span className='inline-flex items-center gap-1'>
-                                <Building2 className='h-3.5 w-3.5 text-brand' /> {tenantConfig.name}
-                              </span>
-                            ) : (
-                              <span className='inline-flex items-center gap-1'>
-                                <User className='h-3.5 w-3.5 text-gray-400' /> Firmanız
-                              </span>
-                            )}
-                          </td>
-                          <td className='whitespace-nowrap px-6 py-4'>
-                            <StatusBadge status={app.durum} />
-                          </td>
-                          <td className='px-6 py-4 text-sm'>
-                            <FileList files={app.talepDosyalari} applicationId={app.id} />
-                          </td>
-                          <td className='px-6 py-4 text-sm'>
-                            <FileList files={app.cevapDosyalari} applicationId={app.id} />
+                    </thead>
+                    <tbody className='divide-y divide-gray-100 bg-white'>
+                      {applications.loading ? (
+                        <tr>
+                          <td colSpan={5} className='py-12 text-center text-sm text-gray-500'>
+                            <div className='flex items-center justify-center gap-2'>
+                              <Loader2 className='h-5 w-5 animate-spin text-brand' />
+                              <span>Başvurular yükleniyor...</span>
+                            </div>
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                      ) : visibleApplications.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className='py-12 text-center text-sm text-gray-500'>
+                            {isOsbTab
+                              ? "OSB'den gelen evrak bulunmamaktadır."
+                              : 'Kayıtlı başvuru bulunmamaktadır.'}
+                          </td>
+                        </tr>
+                      ) : (
+                        appPages.pageItems.map((app) => (
+                          <tr
+                            key={app.id}
+                            className='align-top transition-colors hover:bg-gray-50/50'
+                          >
+                            <td className='whitespace-nowrap px-6 py-4 text-sm font-semibold text-gray-900'>
+                              {app.evrakNo}
+                              {!isOsbTab && CHANNEL_LABELS[app.kanal] && (
+                                <p className='mt-0.5 text-xs font-normal text-gray-500'>
+                                  {CHANNEL_LABELS[app.kanal]}
+                                </p>
+                              )}
+                            </td>
+                            <td className='px-6 py-4 text-sm text-gray-700'>
+                              <p className='font-medium'>{app.evrakTipi}</p>
+                              {app.konu && (
+                                <p className='mt-0.5 text-xs text-gray-500'>{app.konu}</p>
+                              )}
+                            </td>
+                            <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
+                              {formatDate(app.tarih)}
+                            </td>
+                            <td className='whitespace-nowrap px-6 py-4'>
+                              <StatusBadge status={app.durum} />
+                            </td>
+                            {/* Talep ve cevap ayrı sütunlarda değil: ERP'deki dosya türü (gelen/giden)
+                                eski kayıtlarda güvenilir değil, firmanın formu "cevap", OSB'nin yazısı
+                                "talep" altında görünüyordu (26 Kasım). Yön netleşince ayrılabilir. */}
+                            <td className='px-6 py-4 text-sm'>
+                              <FileList
+                                files={[...app.talepDosyalari, ...app.cevapDosyalari]}
+                                applicationId={app.id}
+                              />
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination pagination={appPages} />
+              </>
             )}
           </div>
         </>

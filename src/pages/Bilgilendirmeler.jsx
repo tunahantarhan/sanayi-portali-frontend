@@ -8,9 +8,10 @@ import usePagination from '../hooks/usePagination';
 import { LoadingState, ErrorState, EmptyState } from '../components/ui/PageState';
 import { formatDate, formatRelative } from '../utils/format';
 
+// İlk sekme açılışta seçilidir; KEP yazısı az olduğu için SMS ve e-posta önde.
 const TABS = [
-  { key: 'kep', label: 'KEP Yazıları', icon: FileText },
   { key: 'mesaj', label: 'SMS ve E-posta', icon: MessageSquare },
+  { key: 'kep', label: 'KEP Yazıları', icon: FileText },
 ];
 
 const CHANNELS = {
@@ -164,7 +165,7 @@ function MessageList() {
 }
 
 export default function Bilgilendirmeler() {
-  const [tab, setTab] = useState('kep');
+  const [tab, setTab] = useState(TABS[0].key);
 
   return (
     <div className='mx-auto max-w-5xl'>

@@ -63,6 +63,8 @@ export const getApplicationTypes = () =>
 //   talepDosyalari: [{ id, ad }], cevapDosyalari: [...] }] }
 //   durum: 'islemde' (Açık) | 'kapali' (Kapandı); gun: açık kalınan gün, kapanan evrakta 0
 //   kanal: 'portal' | 'dilekce' | 'osb' | null (osb: firmanın başvurusu olmadan OSB'nin gönderdiği evrak)
+//   kaziFormu?: { id, onaylar: [{ bolum, tamam }], indirilebilir }  (evrak bir kazı formuna aitse;
+//   bölüm onayları, hepsi tamamlanınca form fileUrls.kaziForm ile indirilir)
 export const getApplications = () =>
   (isMockFor('applications') ? mockApi.getApplications() : get('/applications')).then(
     (r) => r.data
@@ -164,6 +166,10 @@ export const fileUrls = {
       : buildApiUrl(
           `/applications/${encodeURIComponent(applicationId)}/files/${encodeURIComponent(fileId)}`
         ),
+  kaziForm: (applicationId) =>
+    isMockFor('applications')
+      ? null
+      : buildApiUrl(`/applications/${encodeURIComponent(applicationId)}/kazi-formu`),
   kavaletoPdf: (kavaletoId) => fileUrl('kavaleto', `/kavaleto/${encodeURIComponent(kavaletoId)}/pdf`),
   isgaliyeFile: (kayitId, fileId) =>
     isMockFor('isgaliye')

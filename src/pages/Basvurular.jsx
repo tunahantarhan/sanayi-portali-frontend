@@ -15,6 +15,7 @@ import {
   Search,
   Star,
   Info,
+  Shovel,
 } from 'lucide-react';
 import { getApplicationTypes, getApplications, submitApplication, fileUrls } from '../services/api';
 import { tenantConfig } from '../config';
@@ -110,19 +111,58 @@ function TypeOption({ type, selected, onSelect }) {
   );
 }
 
-function FileList({ files, applicationId }) {
-  if (!files || files.length === 0) return <span className='text-xs text-gray-400'>—</span>;
+// Evrakın bütün dosyaları; evrak bir kazı formuna aitse ve bütün birimler onayladıysa form da eklenir.
+function FileList({ app }) {
+  const files = [...app.talepDosyalari, ...app.cevapDosyalari];
+  const kaziReady = app.kaziFormu?.indirilebilir;
+  if (files.length === 0 && !kaziReady) return <span className='text-xs text-gray-400'>—</span>;
   return (
     <div className='flex flex-col items-start gap-1'>
       {files.map((f) => (
         <FileLink
           key={f.id}
-          url={fileUrls.applicationFile(applicationId, f.id)}
+          url={fileUrls.applicationFile(app.id, f.id)}
           label={f.ad}
           fileName={f.ad}
           className='max-w-[220px] text-xs'
         />
       ))}
+      {kaziReady && (
+        <FileLink
+          url={fileUrls.kaziForm(app.id)}
+          label='Kazı Formu.pdf'
+          fileName={`kazi-formu-${app.evrakNo}.pdf`}
+          className='max-w-[220px] text-xs'
+        />
+      )}
+    </div>
+  );
+}
+
+// Kazı formu ayrı ekranda değil, kendi evrakının satırında izlenir (Ahmet Bey, 27 Kasım).
+function KaziFormStatus({ form }) {
+  const total = form.onaylar.length;
+  const done = form.onaylar.filter((o) => o.tamam).length;
+  const pending = form.onaylar.filter((o) => !o.tamam).map((o) => o.bolum);
+  return (
+    <div className='mt-2 max-w-sm rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 text-xs'>
+      <p className='flex items-center gap-1.5 font-semibold text-gray-700'>
+        <Shovel className='h-3.5 w-3.5 text-brand' />
+        Kazı formu: {done}/{total} birim onayladı
+      </p>
+      <div className='mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-200'>
+        <div
+          className='h-full rounded-full bg-brand'
+          style={{ width: `${total ? (done / total) * 100 : 0}%` }}
+        />
+      </div>
+      <p className='mt-1.5 text-gray-500'>
+        {pending.length > 0
+          ? `Bekleyen: ${pending.join(', ')}`
+          : form.indirilebilir
+            ? 'Tüm birimler onayladı, form Belgeler sütunundan indirilebilir.'
+            : 'Tüm birimler onayladı, form hazırlanıyor.'}
+      </p>
     </div>
   );
 }
@@ -779,6 +819,7 @@ export default function Basvurular() {
                               {app.konu && (
                                 <p className='mt-0.5 text-xs text-gray-500'>{app.konu}</p>
                               )}
+                              {app.kaziFormu && <KaziFormStatus form={app.kaziFormu} />}
                             </td>
                             <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
                               {formatDate(app.tarih)}
@@ -794,10 +835,7 @@ export default function Basvurular() {
                                 eski kayıtlarda güvenilir değil, firmanın formu "cevap", OSB'nin yazısı
                                 "talep" altında görünüyordu (26 Kasım). Yön netleşince ayrılabilir. */}
                             <td className='px-6 py-4 text-sm'>
-                              <FileList
-                                files={[...app.talepDosyalari, ...app.cevapDosyalari]}
-                                applicationId={app.id}
-                              />
+                              <FileList app={app} />
                             </td>
                           </tr>
                         ))

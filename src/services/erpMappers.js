@@ -238,6 +238,66 @@ export const mapApplication = (k) => {
 
 export const mapApplications = (erp) => ({ data: (erp.data || []).map(mapApplication) });
 
+// ---- Kazı formları ----
+// ERP: GET /api/v1/kazi-formlari/{firmaId} -> { data: [{ id, id_firmalar, id_c_evrakyonetim, durum,
+//   toplam_tutar, has_form, indir_url, flags: { altyapi, elektrik, ... }, created_at }] }  (27 Kasım)
+// Dosya: GET /api/v1/kazi-formlari-dosya/{id}?firma_id={firmaId}
+// Kazı formu açılınca ERP'de evrak da açılır; portal ayrı ekran göstermez, formun bölüm onaylarını
+// ilgili evrakın satırında gösterir (Ahmet Bey, 27 Kasım). Bölüm işini bitirince 1, bekleyen 0;
+// hepsi 1 olunca form indirilebilir (Saed Bey).
+
+const KAZI_BOLUMLERI = {
+  altyapi: 'Altyapı',
+  elektrik: 'Elektrik',
+  su: 'Su',
+  dogalgaz: 'Doğalgaz',
+  peyzaj: 'Peyzaj',
+  fiber: 'Fiber',
+  muhasebe: 'Muhasebe',
+  imarveruhsat: 'İmar ve Ruhsat',
+  aritma: 'Arıtma',
+  idari: 'İdari',
+};
+
+const kaziOnaylari = (k) =>
+  Object.entries(k.flags || {}).map(([key, v]) => ({
+    bolum: KAZI_BOLUMLERI[key] || key,
+    tamam: Number(v) === 1,
+  }));
+
+// Form, bütün bölümler onayladıysa ve ERP'de dosyası varsa indirilebilir.
+export const isKaziFormReady = (k) => {
+  const onaylar = kaziOnaylari(k);
+  return Number(k.has_form) === 1 && onaylar.length > 0 && onaylar.every((o) => o.tamam);
+};
+
+// -> { id, onaylar: [{ bolum, tamam }], indirilebilir }
+const mapKaziFormu = (k) => ({
+  id: k.id,
+  onaylar: kaziOnaylari(k),
+  indirilebilir: isKaziFormReady(k),
+});
+
+// Evrak no'ya göre kazı formu (bir evrakta birden çok form varsa en yenisi).
+export const kaziFormOf = (forms, evrakId) =>
+  (forms || [])
+    .filter((k) => String(k.id_c_evrakyonetim) === String(evrakId))
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0] ||
+  null;
+
+// Evrak listesine kazı formu bilgisini ekler (formu olmayan evrak değişmez).
+export const withKaziForms = (applications, kaziErp) => {
+  const forms = kaziErp?.data || [];
+  if (!forms.length) return applications;
+  return {
+    ...applications,
+    data: applications.data.map((app) => {
+      const form = kaziFormOf(forms, app.id);
+      return form ? { ...app, kaziFormu: mapKaziFormu(form) } : app;
+    }),
+  };
+};
+
 // ---- Bilgilendirmeler (KEP, SMS, e-posta) ----
 // ERP: GET /api/v1/kep-sms-email/{firmaId} -> { data: [{ id, konu, tarih, g_turu, g_turu_text,
 //   a_turu, a_turu_text, durum, durum_text, auto_send, created_at, metin (HTML), metin_text,

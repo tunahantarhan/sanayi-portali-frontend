@@ -350,6 +350,35 @@ export const mockApplicationTypes = [
 
 export const mockApplications = [
   {
+    id: 4530,
+    evrakNo: '4530',
+    evrakTipi: 'Kazı Formu',
+    konu: 'Parsel önü fiber altyapı kazısı',
+    tarih: day(-6),
+    durum: 'islemde',
+    gun: 6,
+    kanal: 'portal',
+    talepDosyalari: [{ id: '4530-1', ad: 'kazi-basvurusu.pdf' }],
+    cevapDosyalari: [],
+    // Kazı formunun bölüm onayları (ERP: kazi-formlari, flags)
+    kaziFormu: {
+      id: 51,
+      onaylar: [
+        ['Altyapı', true],
+        ['Elektrik', true],
+        ['Su', true],
+        ['Doğalgaz', true],
+        ['Peyzaj', true],
+        ['Fiber', false],
+        ['Muhasebe', true],
+        ['İmar ve Ruhsat', true],
+        ['Arıtma', false],
+        ['İdari', true],
+      ].map(([bolum, tamam]) => ({ bolum, tamam })),
+      indirilebilir: false,
+    },
+  },
+  {
     id: 4512,
     evrakNo: '4512',
     evrakTipi: 'Sayaç ve Okuma Hata Bildirimi',

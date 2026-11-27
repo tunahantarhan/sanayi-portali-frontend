@@ -22,6 +22,8 @@ import {
   alertFileIdPattern,
   applicationFiles,
   hasNoticeFile,
+  isKaziFormReady,
+  kaziFormOf,
   mapAlerts,
   mapApplications,
   mapApplicationTypes,
@@ -29,6 +31,7 @@ import {
   mapIsgaliye,
   mapKep,
   mapMessages,
+  withKaziForms,
 } from '../src/services/erpMappers.js';
 import { loadInvoices, sendInvoicePdf } from './invoiceFolder.js';
 
@@ -181,10 +184,33 @@ const EVRAK = {
   file: (evrakId, detayId) => `/api/v1/evrak-dosya/${evrakId}/${detayId}`,
 };
 
+// Kazı formları ilgili evrakın satırında gösterilir (ayrı ekran yok, Ahmet Bey 27 Kasım).
+const KAZI = {
+  list: (firmaId) => `/api/v1/kazi-formlari/${firmaId}`,
+  file: (id, firmaId) => `/api/v1/kazi-formlari-dosya/${id}?firma_id=${encodeURIComponent(firmaId)}`,
+};
+
 async function loadApplications(ctx, firm) {
   const id = firmaIdFor(ctx, firm, 'evrak');
-  const body = id ? await getErpJson(ctx, EVRAK.list(id)) : {};
-  return mapApplications(body);
+  if (!id) return mapApplications({});
+  // Kazı servisi yanıt vermezse evrak listesi yine gösterilir, yalnızca onay bilgisi eksik kalır.
+  const [body, kazi] = await Promise.all([
+    getErpJson(ctx, EVRAK.list(id)),
+    getErpJson(ctx, KAZI.list(id)).catch((err) => {
+      ctx.log(`kazı formları alınamadı: ${err.message}`);
+      return null;
+    }),
+  ]);
+  return withKaziForms(mapApplications(body), kazi);
+}
+
+// Kazı formu, yalnızca oturumdaki firmanın evrakına bağlıysa ve bütün bölümler onayladıysa indirilir.
+async function sendKaziForm(ctx, firm, evrakId, res) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Form bulunamadı.');
+  const form = kaziFormOf((await getErpJson(ctx, KAZI.list(firmaId))).data, evrakId);
+  if (!form || !isKaziFormReady(form)) return sendError(res, 404, 'NOT_FOUND', 'Form bulunamadı.');
+  return pipeErpFile(ctx, KAZI.file(form.id, firmaId), res);
 }
 
 // Dosya, yalnızca oturumdaki firmanın evrakına aitse indirilir.
@@ -520,6 +546,10 @@ const rawRoutes = {
   },
   'evrak-dosya': (firm, ctx, evrakId, detayId) =>
     evrakId && detayId && EVRAK.file(evrakId, detayId),
+  'kazi-formlari': (firm, ctx, id) => {
+    const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
+    return firmaId && KAZI.list(firmaId);
+  },
   'kep-sms-email': (firm, ctx, id) => {
     const firmaId = id || firmaIdFor(ctx, firm, 'kep');
     return firmaId && NOTICES.list(firmaId);
@@ -575,6 +605,7 @@ const EXPECTED_FIELDS = {
   dbs: ['id', 'tarih', 'cari_no', 'veri', 'dbs', 'evrak_sayi', 'dosyalar'],
   evrak: ['id', 'evrak_no', 'evrak_konusu', 'evrak_tipi_isim', 'durum_text', 'gun', 'gelen_t', 'sportal_gelen', 'dosyalar'],
   kep: ['id', 'konu', 'tarih', 'g_turu_text', 'durum_text', 'created_at', 'metin_text', 'dosyalar'],
+  kazi: ['id', 'id_c_evrakyonetim', 'has_form', 'flags', 'created_at'],
 };
 
 const SOURCE_NAMES = {
@@ -593,6 +624,7 @@ const MAPPERS = {
   dbs: (body) => mapAlerts({ dbs: body.data || [] }),
   evrak: (body) => mapApplications(body),
   kep: (body) => [mapKep(body), mapMessages(body)],
+  kazi: (body) => (body.data || []).map(isKaziFormReady),
 };
 
 const elapsed = (start) => `${Date.now() - start} ms`;
@@ -687,7 +719,10 @@ async function runStatusCheck(ctx, firm, session) {
       services.push([source, `${SOURCE_NAMES[source]} (${id})`, ALERT_SOURCES[source].list(id)]);
   }
   const evrakId = firmaIdFor(ctx, firm, 'evrak');
-  if (evrakId) services.push(['evrak', `evrak (${evrakId})`, EVRAK.list(evrakId)]);
+  if (evrakId) {
+    services.push(['evrak', `evrak (${evrakId})`, EVRAK.list(evrakId)]);
+    services.push(['kazi', `kazi-formlari (${evrakId})`, KAZI.list(evrakId)]);
+  }
   const kepId = firmaIdFor(ctx, firm, 'kep');
   if (kepId) services.push(['kep', `kep-sms-email (${kepId})`, NOTICES.list(kepId)]);
 
@@ -764,6 +799,7 @@ export function createErpHandler(
     // Dosya uçları aynı kontrolden geçer: isg-<kayıt>-<index>, et-<kayıt>-<slot>
     const isgFile = /^\/api\/firm\/isgaliye\/(\d+)\/files\/(\d+)$/.exec(pathname);
     const evrakFile = /^\/api\/applications\/(\d+)\/files\/(\d+)$/.exec(pathname);
+    const kaziForm = /^\/api\/applications\/(\d+)\/kazi-formu$/.exec(pathname);
     const noticeFile = /^\/api\/(?:kep|messages)\/(\d+)\/files\/(\d+)$/.exec(pathname);
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
@@ -776,6 +812,7 @@ export function createErpHandler(
       !isRaw &&
       !alertFileId &&
       !evrakFile &&
+      !kaziForm &&
       !noticeFile &&
       !invoiceList &&
       !invoicePdf
@@ -861,6 +898,10 @@ export function createErpHandler(
       if (evrakFile) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
         return await sendApplicationFile(ctx, firm, evrakFile[1], evrakFile[2], res);
+      }
+      if (kaziForm) {
+        if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+        return await sendKaziForm(ctx, firm, kaziForm[1], res);
       }
       if (noticeFile) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');

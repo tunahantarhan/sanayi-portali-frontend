@@ -145,6 +145,9 @@ export const tenantConfig = {
     { key: 'eksik_dbs', label: 'Eksik DBS' },
   ],
 
+  // Her sayfanın altında gösterilen not (Ahmet Bey, 27 Kasım). Boş bırakılırsa gösterilmez.
+  footerNote: 'İDOSB Bölge Müdürlüğü kayıtları esastır.',
+
   // Alt bilgi bağlantıları. `href` boş olanlar gösterilmez (metin adresi gelince doldurulacak).
   footerLinks: [
     { label: 'KVKK Aydınlatma Metni', href: null },

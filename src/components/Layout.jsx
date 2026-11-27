@@ -555,7 +555,11 @@ export default function Layout() {
             )}
           </div>
 
-          <footer className="mt-12 border-t border-gray-200/70 pt-6 pb-2 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-400">
+          <footer className="mt-12 border-t border-gray-200/70 pt-6 pb-2 text-xs text-gray-400">
+            {tenantConfig.footerNote && (
+              <p className="mb-3 text-center font-medium text-gray-500 sm:text-left">{tenantConfig.footerNote}</p>
+            )}
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
             <p>© {new Date().getFullYear()} {tenantConfig.fullName}. Tüm hakları saklıdır.</p>
             <div className="flex items-center space-x-4">
               {tenantConfig.footerLinks.filter((link) => link.href).map((link) => (
@@ -567,6 +571,7 @@ export default function Layout() {
                 </span>
               ))}
               <span className="rounded bg-gray-200/60 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">v1.0.0</span>
+            </div>
             </div>
           </footer>
         </div>

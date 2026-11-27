@@ -33,10 +33,14 @@ export const getSession = () => (isMockFor('auth') ? mockApi.me() : get('/auth/m
 // ---- Ana sayfa ----
 
 // GET /api/dashboard -> { duyurular }
-// Ana sayfadaki fatura kartları ve grafik /invoices verisinden hesaplanır. Tüketim (kWh, m³)
-// servisi gelince buraya `tuketim` olarak eklenecek.
 export const getDashboardData = () =>
   isMockFor('dashboard') ? mockApi.getDashboard() : get('/dashboard');
+
+// GET /api/consumption -> { buAy: { elektrik, su, dogalgaz }, son12Ay: [{ ay, elektrik, su, dogalgaz }] }
+//   buAy.*: { miktar, birim, abonelik }  (miktar null: bu ay veri yok; abonelik false: abonelik yok)
+// Kaynak: Logo fatura servisi (tüketim, vade ve ödeme bilgisiyle birlikte; 27 Kasım, Ahmet Bey).
+export const getConsumption = () =>
+  isMockFor('consumption') ? mockApi.getConsumption() : get('/consumption');
 
 // GET /api/alerts -> { data: [{ id, tur, baslik, aciklama, tutar, sonTarih, dosyalar }] }
 export const getAlerts = () =>
@@ -120,6 +124,30 @@ export const getKepMessages = () =>
 //   (firmaya gönderilen SMS ve e-postalar; kanal: 'sms' | 'eposta'; hedef ve gonderen gelmeyebilir)
 export const getSentMessages = () =>
   (isMockFor('messages') ? mockApi.getMessages() : get('/messages')).then((r) => r.data);
+
+// Ana sayfa için son bilgilendirmeler (KEP + SMS/e-posta), duyuru listesi biçiminde:
+// -> { duyurular: [{ id, tur, baslik, ozet, tarih }] }  (duyuru servisi yokken ana sayfada gösterilir)
+export const getRecentNotices = async (limit = 8) => {
+  const [kep, messages] = await Promise.all([getKepMessages(), getSentMessages()]);
+  const items = [
+    ...kep.map((k) => ({
+      id: `kep-${k.id}`,
+      tur: 'bilgi',
+      baslik: k.konu || 'KEP yazısı',
+      ozet: k.ozet || '',
+      tarih: k.tarih,
+    })),
+    ...messages.map((m) => ({
+      id: `mesaj-${m.id}`,
+      tur: 'bilgi',
+      baslik: m.konu || 'Bilgilendirme',
+      ozet: m.icerik || '',
+      tarih: m.tarih,
+    })),
+  ];
+  items.sort((a, b) => String(b.tarih || '').localeCompare(String(a.tarih || '')));
+  return { duyurular: items.slice(0, limit) };
+};
 
 // ---- Dosya indirme ----
 // İndirmeler cookie ile yetkilendirilen düz GET isteğidir. Mock modda gerçek dosya yoktur (null döner).

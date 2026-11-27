@@ -6,6 +6,7 @@ import { tenantConfig } from '../config';
 import {
   mockFirm,
   mockDashboard,
+  mockConsumption,
   mockAlerts,
   mockInvoices,
   mockApplicationTypes,
@@ -108,6 +109,7 @@ export const mockApi = {
 
   // ---- Panel ----
   getDashboard: () => delay(mockDashboard),
+  getConsumption: () => delay(mockConsumption),
   getAlerts: () => delay({ data: mockAlerts }),
   getInvoices: () => delay(mockInvoices),
   getApplicationTypes: () => delay({ data: mockApplicationTypes }),

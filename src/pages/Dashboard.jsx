@@ -9,40 +9,53 @@ import {
   CalendarClock,
   ShieldAlert,
   ArrowRight,
+  AlertTriangle,
   Megaphone,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
-  BarChart,
-  Bar,
+  LineChart,
+  Line,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
   Legend,
 } from 'recharts';
-import { getDashboardData, getAlerts, getFirmProfile, getInvoices } from '../services/api';
+import {
+  getDashboardData,
+  getAlerts,
+  getFirmProfile,
+  getConsumption,
+  getRecentNotices,
+} from '../services/api';
 import { isUnavailable } from '../services/http';
-import { tenantConfig } from '../config';
-import { recentInvoices, summarizeInvoices } from '../utils/invoices';
 import useApi from '../hooks/useApi';
 import AlertsPanel from '../components/AlertsPanel';
 import Modal from '../components/ui/Modal';
 import { LoadingState, ErrorState, EmptyState } from '../components/ui/PageState';
 import { buildExpiryWarnings } from '../utils/warnings';
 import {
-  formatCurrency,
   formatDate,
   formatDaysLeft,
   formatMonthShort,
   formatNumber,
-  formatPeriod,
   formatRelative,
 } from '../utils/format';
 
-// Duyuru servisi bağlanmadan gerçek veriyle çalışan sürümde duyuru paneli gösterilmez.
-const SHOW_ANNOUNCEMENTS = !isUnavailable('dashboard');
-const noDashboard = () => Promise.resolve({ duyurular: [] });
+// Servisi bağlanmadan gerçek veriyle çalışan sürümde ilgili bölüm gösterilmez (canlıda örnek veri yok).
+// Duyurular /dashboard, tüketim /consumption ucundan gelir (tüketim: Logo fatura servisi, 27 Kasım).
+// Duyuru servisi yokken panel, firmaya gönderilen son KEP/SMS/e-postaları gösterir.
+const ANNOUNCEMENTS = !isUnavailable('dashboard')
+  ? { load: getDashboardData, title: 'Duyurular ve Uyarılar', notices: false }
+  : !isUnavailable('messages')
+    ? { load: getRecentNotices, title: 'Son Bilgilendirmeler', notices: true }
+    : null;
+const SHOW_ANNOUNCEMENTS = Boolean(ANNOUNCEMENTS);
+const SHOW_CONSUMPTION = !isUnavailable('consumption');
+const noData = (value) => () => Promise.resolve(value);
+const noDashboard = noData({ duyurular: [] });
+const noConsumption = noData(null);
 
 // Uyarı pop-up'ı oturum başına bir kez gösterilir ("Daha sonra hatırlat" ile kapatılınca tekrar açılmaz)
 const WARNING_DISMISS_KEY = 'warning-modal-dismissed';
@@ -61,80 +74,62 @@ const ANNOUNCEMENT_STYLES = {
 };
 const announcementStyle = (tur) => ANNOUNCEMENT_STYLES[tur] || ANNOUNCEMENT_STYLES.bilgi;
 
-// Son fatura kartları; seriler (hangi tipler hangi kartta) config.dashboardInvoiceSeries içinde.
-const CARD_STYLES = {
-  elektrik: {
+const CONSUMPTION_CARDS = [
+  {
+    key: 'elektrik',
+    label: 'BU AYKİ ELEKTRİK',
+    empty: 'Elektrik aboneliğiniz bulunmamaktadır',
     icon: Zap,
     iconClass: 'bg-amber-50 text-amber-500 ring-amber-500/20',
     fillClass: 'fill-amber-500/20',
-    color: '#f59e0b',
+    emptyClass: 'text-amber-600',
   },
-  su: {
+  {
+    key: 'su',
+    label: 'BU AYKİ SU',
+    empty: 'Su aboneliğiniz bulunmamaktadır',
     icon: Droplets,
     iconClass: 'bg-sky-50 text-sky-600 ring-sky-600/20',
     fillClass: 'fill-sky-600/20',
-    color: '#0284c7',
+    emptyClass: 'text-blue-600',
   },
-  dogalgaz: {
+  {
+    key: 'dogalgaz',
+    label: 'BU AYKİ DOĞALGAZ',
+    empty: 'Doğalgaz aboneliğiniz bulunmamaktadır',
     icon: Flame,
     iconClass: 'bg-orange-50 text-orange-600 ring-orange-600/20',
     fillClass: 'fill-orange-600/20',
-    color: '#ea580c',
+    emptyClass: 'text-orange-600',
   },
-};
-const cardStyle = (key) => CARD_STYLES[key] || CARD_STYLES.elektrik;
+];
 
-// Kartta tek ödeme durumu: biri gecikmişse gecikmiş, biri bekliyorsa bekliyor, hepsi ödendiyse ödendi.
-const PAYMENT_BADGES = {
-  gecikmis: { label: 'Gecikmiş', className: 'bg-red-50 text-red-700' },
-  bekliyor: { label: 'Ödeme bekliyor', className: 'bg-amber-50 text-amber-700' },
-  odendi: { label: 'Ödendi', className: 'bg-green-50 text-green-700' },
-};
-const paymentStatus = (durumlar = []) => {
-  if (durumlar.includes('gecikmis')) return 'gecikmis';
-  if (durumlar.includes('bekliyor')) return 'bekliyor';
-  if (durumlar.length > 0 && durumlar.every((d) => d === 'odendi')) return 'odendi';
-  return null;
-};
-
-function InvoiceCard({ series, last }) {
-  const style = cardStyle(series.key);
-  const Icon = style.icon;
-  const badge = last && PAYMENT_BADGES[paymentStatus(last.durumlar)];
+function ConsumptionCard({ card, value }) {
+  const Icon = card.icon;
+  const hasValue = value?.abonelik && value.miktar !== null && value.miktar !== undefined;
   return (
     <div className='flex items-center justify-between rounded-2xl border border-gray-100 bg-white p-6 shadow-sm transition-all hover:shadow-md'>
-      <div className='min-w-0 flex-1 pr-3'>
-        <h3 className='text-xs font-semibold uppercase tracking-wider text-gray-400'>
-          Son {series.label} Faturası
-        </h3>
-        {last ? (
-          <>
-            <p className='mt-2 text-2xl font-extrabold tracking-tight text-gray-900'>
-              {formatCurrency(last.tutar)}
-            </p>
-            <div className='mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500'>
-              <span>{formatPeriod(last.donem)}</span>
-              {badge && (
-                <span className={`rounded-md px-1.5 py-0.5 font-semibold ${badge.className}`}>
-                  {badge.label}
-                </span>
-              )}
-            </div>
-          </>
+      <div className='flex-1 pr-3'>
+        <h3 className='text-xs font-semibold tracking-wider text-gray-400'>{card.label}</h3>
+        {hasValue ? (
+          <p className='mt-2 text-3xl font-extrabold tracking-tight text-gray-900'>
+            {formatNumber(value.miktar)}{' '}
+            <span className='font-sans text-sm font-semibold text-gray-400'>{value.birim}</span>
+          </p>
         ) : (
           <div className='mt-2'>
             <span className='text-2xl font-bold text-gray-400'>--</span>
-            <p className='mt-1 text-xs font-medium text-gray-500'>
-              Son {tenantConfig.invoiceMonths} ayda {series.label.toLocaleLowerCase('tr')} faturanız
-              bulunmamaktadır
+            <p className={`mt-1 flex items-center gap-1 text-xs font-medium ${card.emptyClass}`}>
+              <AlertTriangle className='h-3 w-3' />{' '}
+              {value?.abonelik ? 'Bu ay için tüketim verisi yok' : card.empty}
             </p>
           </div>
         )}
       </div>
       <div
-        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ring-1 ${style.iconClass}`}
+        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ring-1 ${card.iconClass}`}
       >
-        <Icon className={`h-6 w-6 ${style.fillClass}`} />
+        <Icon className={`h-6 w-6 ${card.fillClass}`} />
       </div>
     </div>
   );
@@ -153,8 +148,8 @@ function AnnouncementIcon({ tur, size = 'h-9 w-9' }) {
 }
 
 export default function Dashboard() {
-  const dashboard = useApi(SHOW_ANNOUNCEMENTS ? getDashboardData : noDashboard);
-  const invoices = useApi(getInvoices);
+  const dashboard = useApi(ANNOUNCEMENTS?.load || noDashboard);
+  const consumption = useApi(SHOW_CONSUMPTION ? getConsumption : noConsumption);
   const alerts = useApi(getAlerts);
   const profile = useApi(getFirmProfile);
 
@@ -176,17 +171,19 @@ export default function Dashboard() {
     setWarningDismissed(true);
   };
 
-  if (dashboard.loading || invoices.loading)
+  if (dashboard.loading || consumption.loading)
     return <LoadingState text='Panel verileri yükleniyor...' />;
   if (dashboard.error) return <ErrorState error={dashboard.error} onRetry={dashboard.reload} />;
-  if (invoices.error) return <ErrorState error={invoices.error} onRetry={invoices.reload} />;
+  if (consumption.error)
+    return <ErrorState error={consumption.error} onRetry={consumption.reload} />;
 
   const { duyurular = [] } = dashboard.data;
-  const summary = summarizeInvoices(recentInvoices(invoices.data?.data));
-  const series = tenantConfig.dashboardInvoiceSeries;
-  // Grafikte yalnızca faturası olan seriler; hiç faturası olmayan ay da boş sütun olarak kalır.
-  const chartSeries = series.filter((s) => summary.son[s.key]);
-  const chartData = summary.aylik.map((row) => ({ ...row, name: formatMonthShort(row.ay) }));
+  const tuketim = consumption.data;
+  const chartData = (tuketim?.son12Ay || []).map((row) => ({
+    ...row,
+    name: formatMonthShort(row.ay),
+  }));
+  const hasWater = chartData.some((r) => r.su !== null && r.su !== undefined);
 
   return (
     <div className='mx-auto max-w-7xl'>
@@ -194,82 +191,125 @@ export default function Dashboard() {
 
       <AlertsPanel alerts={alerts.data} className='mb-8' />
 
-      <div className='mb-8 grid grid-cols-1 gap-6 md:grid-cols-3'>
-        {series.map((item) => (
-          <InvoiceCard key={item.key} series={item} last={summary.son[item.key]} />
-        ))}
-      </div>
+      {SHOW_CONSUMPTION && (
+        <div className='mb-8 grid grid-cols-1 gap-6 md:grid-cols-3'>
+          {CONSUMPTION_CARDS.map((card) => (
+            <ConsumptionCard key={card.key} card={card} value={tuketim?.buAy?.[card.key]} />
+          ))}
+        </div>
+      )}
 
       <div className='grid grid-cols-1 gap-6 lg:grid-cols-3'>
-        {/* Aylık fatura tutarları (tüketim servisi gelene kadar faturalardan) */}
-        <div
-          className={`flex h-[420px] flex-col rounded-2xl border border-gray-100 bg-white p-6 shadow-sm ${
-            SHOW_ANNOUNCEMENTS ? 'lg:col-span-2' : 'lg:col-span-3'
-          }`}
-        >
-          <div className='mb-4 flex items-center justify-between gap-2'>
-            <h3 className='font-bold text-gray-800'>Aylık Fatura Tutarları</h3>
-            <span className='text-xs text-gray-400'>Son {tenantConfig.invoiceMonths} ay (₺)</span>
-          </div>
+        {/* 12 Aylık Tüketim Grafiği */}
+        {SHOW_CONSUMPTION && (
+          <div
+            className={`flex h-[420px] flex-col rounded-2xl border border-gray-100 bg-white p-6 shadow-sm ${
+              SHOW_ANNOUNCEMENTS ? 'lg:col-span-2' : 'lg:col-span-3'
+            }`}
+          >
+            <div className='mb-4 flex items-center justify-between'>
+              <h3 className='font-bold text-gray-800'>12 Aylık Tüketim Analizi</h3>
+              <span className='text-xs text-gray-400'>Son 1 Yıllık Trend</span>
+            </div>
 
-          <div className='w-full flex-1'>
-            {chartSeries.length === 0 ? (
-              <EmptyState text='Fatura verisi bulunmamaktadır.' className='h-full' />
-            ) : (
-              <ResponsiveContainer width='100%' height='100%'>
-                <BarChart data={chartData} margin={{ top: 10, right: 10, bottom: 5, left: 0 }}>
-                  <CartesianGrid strokeDasharray='3 3' vertical={false} stroke='#f3f4f6' />
-                  <XAxis
-                    dataKey='name'
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: '#9ca3af', fontSize: 12 }}
-                    dy={10}
-                  />
-                  <YAxis
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: '#9ca3af', fontSize: 12 }}
-                    tickFormatter={(v) => formatNumber(v)}
-                    width={70}
-                  />
-                  <Tooltip
-                    formatter={(v) => (v == null ? '—' : formatCurrency(v))}
-                    cursor={{ fill: '#f9fafb' }}
-                    contentStyle={{
-                      borderRadius: '16px',
-                      border: '1px solid #f3f4f6',
-                      boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.08)',
-                    }}
-                  />
-                  <Legend iconType='circle' wrapperStyle={{ paddingTop: '20px' }} />
-                  {chartSeries.map((item) => (
-                    <Bar
-                      key={item.key}
-                      dataKey={item.key}
-                      name={item.label}
-                      fill={cardStyle(item.key).color}
-                      radius={[4, 4, 0, 0]}
-                      maxBarSize={28}
+            <div className='w-full flex-1'>
+              {chartData.length === 0 ? (
+                <EmptyState text='Tüketim verisi bulunmamaktadır.' className='h-full' />
+              ) : (
+                <ResponsiveContainer width='100%' height='100%'>
+                  <LineChart data={chartData} margin={{ top: 10, right: 20, bottom: 5, left: 0 }}>
+                    <CartesianGrid strokeDasharray='3 3' vertical={false} stroke='#f3f4f6' />
+                    <XAxis
+                      dataKey='name'
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fill: '#9ca3af', fontSize: 12 }}
+                      dy={10}
                     />
-                  ))}
-                </BarChart>
-              </ResponsiveContainer>
-            )}
+                    <YAxis
+                      yAxisId='left'
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fill: '#9ca3af', fontSize: 12 }}
+                      tickFormatter={(v) => formatNumber(v)}
+                    />
+                    <YAxis
+                      yAxisId='right'
+                      orientation='right'
+                      axisLine={false}
+                      tickLine={false}
+                      tick={false}
+                    />
+                    <Tooltip
+                      formatter={(v) => (v === null ? '—' : formatNumber(v))}
+                      contentStyle={{
+                        borderRadius: '16px',
+                        border: '1px solid #f3f4f6',
+                        boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.08)',
+                      }}
+                    />
+                    <Legend iconType='circle' wrapperStyle={{ paddingTop: '20px' }} />
+                    <Line
+                      yAxisId='left'
+                      type='monotone'
+                      dataKey='elektrik'
+                      name='Elektrik (kWh)'
+                      stroke='#f59e0b'
+                      strokeWidth={3}
+                      dot={{ r: 4, fill: '#f59e0b', strokeWidth: 2, stroke: '#fff' }}
+                      activeDot={{ r: 6 }}
+                    />
+                    {hasWater && (
+                      <Line
+                        yAxisId='right'
+                        type='monotone'
+                        dataKey='su'
+                        name='Su (m³)'
+                        stroke='#0284c7'
+                        strokeWidth={3}
+                        dot={{ r: 4, fill: '#0284c7', strokeWidth: 2, stroke: '#fff' }}
+                        activeDot={{ r: 6 }}
+                      />
+                    )}
+                    <Line
+                      yAxisId='right'
+                      type='monotone'
+                      dataKey='dogalgaz'
+                      name='Doğalgaz (kWh)'
+                      stroke='#ea580c'
+                      strokeWidth={3}
+                      dot={{ r: 4, fill: '#ea580c', strokeWidth: 2, stroke: '#fff' }}
+                      activeDot={{ r: 6 }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Duyurular */}
         {SHOW_ANNOUNCEMENTS && (
-          <div className='flex h-[420px] flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm'>
+          <div
+            className={`flex h-[420px] flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm ${
+              SHOW_CONSUMPTION ? '' : 'lg:col-span-3'
+            }`}
+          >
             <div className='flex items-center justify-between border-b border-gray-100 bg-gray-50/70 p-5'>
-              <h3 className='font-bold text-gray-800'>Duyurular ve Uyarılar</h3>
+              <h3 className='font-bold text-gray-800'>{ANNOUNCEMENTS.title}</h3>
               <span className='text-[11px] font-medium text-gray-400'>Detay için tıklayın</span>
             </div>
 
             <div className='flex-1 space-y-2.5 overflow-y-auto p-3'>
               {duyurular.length === 0 ? (
-                <EmptyState text='Güncel duyuru bulunmamaktadır.' icon={Megaphone} />
+                <EmptyState
+                  text={
+                    ANNOUNCEMENTS.notices
+                      ? 'Size gönderilmiş bilgilendirme bulunmamaktadır.'
+                      : 'Güncel duyuru bulunmamaktadır.'
+                  }
+                  icon={Megaphone}
+                />
               ) : (
                 duyurular.map((item) => (
                   <button
@@ -299,12 +339,21 @@ export default function Dashboard() {
 
             {duyurular.length > 0 && (
               <div className='border-t border-gray-100 bg-gray-50/50 p-3 text-center'>
-                <button
-                  onClick={() => setShowAllAnnouncements(true)}
-                  className='text-xs font-semibold text-brand hover:underline'
-                >
-                  Tüm Duyuruları Listele ({duyurular.length})
-                </button>
+                {ANNOUNCEMENTS.notices ? (
+                  <button
+                    onClick={() => navigate('/panel/bilgilendirmeler')}
+                    className='text-xs font-semibold text-brand hover:underline'
+                  >
+                    Tüm Bilgilendirmeler
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => setShowAllAnnouncements(true)}
+                    className='text-xs font-semibold text-brand hover:underline'
+                  >
+                    Tüm Duyuruları Listele ({duyurular.length})
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -356,7 +405,7 @@ export default function Dashboard() {
           }
         >
           <div className='space-y-3 p-6'>
-            <p className='text-sm font-medium leading-relaxed text-gray-800'>
+            <p className='whitespace-pre-line text-sm font-medium leading-relaxed text-gray-800'>
               {selectedAnnouncement.ozet}
             </p>
             {selectedAnnouncement.icerik && (

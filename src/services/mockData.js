@@ -27,6 +27,23 @@ export const mockFirm = {
   vergiNo: '1234567890',
 };
 
+// Tüketim: bu ay ve son 12 ay (Logo fatura servisinden gelecek; şimdilik örnek)
+export const mockConsumption = {
+  buAy: {
+    elektrik: { miktar: 12450, birim: 'kWh', abonelik: true },
+    su: { miktar: null, birim: 'm³', abonelik: false }, // Su aboneliği olmayan firma senaryosu
+    dogalgaz: { miktar: 980, birim: 'kWh', abonelik: true },
+  },
+  son12Ay: [11000, 11500, 10800, 10200, 12100, 13500, 14200, 14000, 12450, 11800, 11200, 12450].map(
+    (elektrik, i) => ({
+      ay: month(11 - i),
+      elektrik,
+      su: null,
+      dogalgaz: [1200, 1400, 1100, 800, 600, 400, 350, 380, 520, 760, 900, 980][i],
+    })
+  ),
+};
+
 export const mockDashboard = {
   duyurular: [
     {

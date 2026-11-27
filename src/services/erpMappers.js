@@ -238,3 +238,74 @@ export const mapApplication = (k) => {
 
 export const mapApplications = (erp) => ({ data: (erp.data || []).map(mapApplication) });
 
+// ---- Bilgilendirmeler (KEP, SMS, e-posta) ----
+// ERP: GET /api/v1/kep-sms-email/{firmaId} -> { data: [{ id, konu, tarih, g_turu, g_turu_text,
+//   a_turu, a_turu_text, durum, durum_text, auto_send, created_at, metin (HTML), metin_text,
+//   dosyalar: [{ index, adi, indir_url }] }] }  (27 Kasım, Saed Bey)
+// Dosya: GET /api/v1/kep-sms-email-dosya/{id}/{index}?firma_id={firmaId}
+// Tek servis üç kanalı birlikte döner; portal KEP'i ve SMS/e-postayı ayrı sekmelerde gösterir.
+// Metin olarak `metin_text` kullanılır: HTML firmaya olduğu gibi basılmaz (güvenlik).
+
+// g_turu_text: MAIL, SMS (örneklerde görülen), KEP (kodu henüz görülmedi).
+const NOTICE_CHANNELS = {
+  mail: 'eposta',
+  'e-posta': 'eposta',
+  eposta: 'eposta',
+  sms: 'sms',
+  kep: 'kep',
+};
+const noticeChannel = (k) => NOTICE_CHANNELS[statusKey(k.g_turu_text)] || null;
+
+// Yalnızca gönderilmiş kayıtlar gösterilir (taslak veya bekleyen kayıt firmaya görünmez).
+const isSentNotice = (k) => statusKey(k.durum_text) === 'gonderildi';
+
+// "2026-11-05 09:59:56" -> "2026-11-05T09:59:56" (saat yoksa yalnızca tarih).
+const noticeDate = (k) => (k.created_at ? String(k.created_at).replace(' ', 'T') : k.tarih || null);
+
+// ERP dosya adının başındaki sayısal ön ek ("351793863655_yazi.pdf") gösterilmez.
+const noticeFiles = (k) =>
+  (k.dosyalar || [])
+    .filter((d) => d.index != null)
+    .map((d) => ({
+      id: String(d.index),
+      ad: String(d.adi || `Ek ${Number(d.index) + 1}`).replace(/^\d+_/, ''),
+    }));
+
+const sentNotices = (erp) => (erp.data || []).filter(isSentNotice);
+
+// -> { data: [{ id, konu, gonderen, tarih, ozet, ekler: [{ id, ad }] }] }
+export const mapKep = (erp) => ({
+  data: sentNotices(erp)
+    .filter((k) => noticeChannel(k) === 'kep')
+    .map((k) => ({
+      id: k.id,
+      konu: k.konu || '',
+      gonderen: null,
+      tarih: noticeDate(k),
+      ozet: (k.metin_text || '').trim() || null,
+      ekler: noticeFiles(k),
+    })),
+});
+
+// -> { data: [{ id, kanal, hedef, konu, icerik, tarih, durum, ekler }] }
+// Tanınmayan kanal da listelenir (kanal null), kayıt kaybolmasın.
+export const mapMessages = (erp) => ({
+  data: sentNotices(erp)
+    .filter((k) => noticeChannel(k) !== 'kep')
+    .map((k) => ({
+      id: k.id,
+      kanal: noticeChannel(k),
+      hedef: null,
+      konu: k.konu || null,
+      icerik: (k.metin_text || '').trim(),
+      tarih: noticeDate(k),
+      durum: 'iletildi',
+      ekler: noticeFiles(k),
+    })),
+});
+
+// Dosyanın, firmanın kayıtlarından birine ait olup olmadığı (indirme öncesi kontrol).
+export const hasNoticeFile = (erp, id, index) =>
+  sentNotices(erp).some(
+    (k) => String(k.id) === String(id) && noticeFiles(k).some((f) => f.id === String(index))
+  );

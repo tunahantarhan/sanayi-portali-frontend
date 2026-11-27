@@ -109,11 +109,15 @@ export const markAllNotificationsAsRead = () =>
 
 // ---- Bilgilendirmeler ----
 
-// GET /api/kep -> { data: [...] }
+// KEP, SMS ve e-posta ERP'de tek servisten gelir (kep-sms-email); ara katman kanala göre ayırır.
+// Yalnızca gönderilmiş kayıtlar döner. Metin düz yazıdır (HTML değil).
+
+// GET /api/kep -> { data: [{ id, konu, gonderen, tarih, ozet, ekler: [{ id, ad }] }] }
 export const getKepMessages = () =>
   (isMockFor('kep') ? mockApi.getKep() : get('/kep')).then((r) => r.data);
 
-// GET /api/messages -> { data: [...] }  (firmaya gönderilen SMS ve e-postalar)
+// GET /api/messages -> { data: [{ id, kanal, hedef, konu, icerik, tarih, durum, ekler? }] }
+//   (firmaya gönderilen SMS ve e-postalar; kanal: 'sms' | 'eposta'; hedef ve gonderen gelmeyebilir)
 export const getSentMessages = () =>
   (isMockFor('messages') ? mockApi.getMessages() : get('/messages')).then((r) => r.data);
 
@@ -143,4 +147,9 @@ export const fileUrls = {
     isMockFor('alerts') ? null : buildApiUrl(`/alerts/files/${encodeURIComponent(fileId)}`),
   kepAttachment: (kepId, fileId) =>
     fileUrl('kep', `/kep/${encodeURIComponent(kepId)}/files/${encodeURIComponent(fileId)}`),
+  messageAttachment: (messageId, fileId) =>
+    fileUrl(
+      'messages',
+      `/messages/${encodeURIComponent(messageId)}/files/${encodeURIComponent(fileId)}`
+    ),
 };

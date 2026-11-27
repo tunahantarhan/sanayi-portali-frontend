@@ -17,6 +17,32 @@ const CHANNELS = {
   sms: { label: 'SMS', icon: MessageSquare, className: 'bg-emerald-50 text-emerald-700' },
   eposta: { label: 'E-posta', icon: Mail, className: 'bg-blue-50 text-blue-700' },
 };
+// Kanalı tanınmayan kayıt (ERP'de yeni bir gönderim türü) yine listelenir
+const OTHER_CHANNEL = { label: 'Bildirim', icon: Mail, className: 'bg-gray-100 text-gray-600' };
+
+function Attachments({
+  files,
+  urlOf,
+  className = 'flex shrink-0 flex-col items-start gap-1.5 pl-14 sm:items-end sm:pl-0',
+}) {
+  if (!files?.length) return null;
+  return (
+    <div className={className}>
+      <span className='flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400'>
+        <Paperclip className='h-3 w-3' /> Ekler
+      </span>
+      {files.map((ek) => (
+        <FileLink
+          key={ek.id}
+          url={urlOf(ek)}
+          label={ek.ad}
+          fileName={ek.ad}
+          className='max-w-[200px] text-xs'
+        />
+      ))}
+    </div>
+  );
+}
 
 function KepList() {
   const { data, loading, error, reload } = useApi(getKepMessages);
@@ -37,27 +63,14 @@ function KepList() {
             <div className='min-w-0'>
               <h3 className='text-sm font-bold text-gray-900'>{kep.konu}</h3>
               <p className='mt-0.5 text-xs text-gray-500'>
-                {kep.gonderen} · {formatDate(kep.tarih)}
+                {[kep.gonderen, formatDate(kep.tarih)].filter(Boolean).join(' · ')}
               </p>
-              {kep.ozet && <p className='mt-2 text-sm text-gray-600'>{kep.ozet}</p>}
+              {kep.ozet && (
+                <p className='mt-2 whitespace-pre-line text-sm text-gray-600'>{kep.ozet}</p>
+              )}
             </div>
           </div>
-          {kep.ekler?.length > 0 && (
-            <div className='flex shrink-0 flex-col items-start gap-1.5 pl-14 sm:items-end sm:pl-0'>
-              <span className='flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400'>
-                <Paperclip className='h-3 w-3' /> Ekler
-              </span>
-              {kep.ekler.map((ek) => (
-                <FileLink
-                  key={ek.id}
-                  url={fileUrls.kepAttachment(kep.id, ek.id)}
-                  label={ek.ad}
-                  fileName={ek.ad}
-                  className='max-w-[200px] text-xs'
-                />
-              ))}
-            </div>
-          )}
+          <Attachments files={kep.ekler} urlOf={(ek) => fileUrls.kepAttachment(kep.id, ek.id)} />
         </article>
       ))}
     </div>
@@ -104,7 +117,7 @@ function MessageList() {
       ) : (
         <div className='divide-y divide-gray-100'>
           {pages.pageItems.map((m) => {
-            const ch = CHANNELS[m.kanal] || CHANNELS.sms;
+            const ch = CHANNELS[m.kanal] || OTHER_CHANNEL;
             const ChIcon = ch.icon;
             const delivered = m.durum !== 'basarisiz';
             return (
@@ -121,18 +134,24 @@ function MessageList() {
                       {formatRelative(m.tarih)}
                     </span>
                   </div>
-                  <p className='mt-1 text-sm text-gray-600'>{m.icerik}</p>
+                  <p className='mt-1 whitespace-pre-line text-sm text-gray-600'>{m.icerik}</p>
                   <div className='mt-2 flex flex-wrap items-center gap-3 text-xs text-gray-500'>
-                    <span>Alıcı: {m.hedef}</span>
+                    <span>{ch.label}</span>
+                    {m.hedef && <span>Alıcı: {m.hedef}</span>}
                     <span
                       className={`inline-flex items-center gap-1 font-medium ${
                         delivered ? 'text-emerald-600' : 'text-red-600'
                       }`}
                     >
                       {delivered ? <CheckCircle2 className='h-3.5 w-3.5' /> : <XCircle className='h-3.5 w-3.5' />}
-                      {delivered ? 'İletildi' : 'İletilemedi'}
+                      {delivered ? 'Gönderildi' : 'Gönderilemedi'}
                     </span>
                   </div>
+                  <Attachments
+                    files={m.ekler}
+                    urlOf={(ek) => fileUrls.messageAttachment(m.id, ek.id)}
+                    className='mt-3 flex flex-col items-start gap-1.5'
+                  />
                 </div>
               </div>
             );

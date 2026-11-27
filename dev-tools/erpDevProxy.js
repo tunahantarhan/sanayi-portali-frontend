@@ -21,11 +21,14 @@ import {
   ALERT_FILE_KEYS,
   alertFileIdPattern,
   applicationFiles,
+  hasNoticeFile,
   mapAlerts,
   mapApplications,
   mapApplicationTypes,
   mapFirmProfile,
   mapIsgaliye,
+  mapKep,
+  mapMessages,
 } from '../src/services/erpMappers.js';
 import { loadInvoices, sendInvoicePdf } from './invoiceFolder.js';
 
@@ -218,6 +221,27 @@ async function sendApplicationFile(ctx, firm, evrakId, detayId, res) {
 // ERP her dosya için indir_url verir. Cevap (giden) dosyaları başka bir evrak kaydına bağlı
 // olabildiği için adres evrak id'sinden kurulamıyor (26 Kasım: kurulan adres 404 döndü).
 // Yalnızca ERP'deki evrak-dosya ucunu gösteren adres kabul edilir; host yok sayılır.
+// Bilgilendirmeler: KEP, SMS ve e-posta tek ERP servisinden gelir (27 Kasım).
+const NOTICES = {
+  list: (firmaId) => `/api/v1/kep-sms-email/${firmaId}`,
+  file: (id, index, firmaId) =>
+    `/api/v1/kep-sms-email-dosya/${id}/${index}?firma_id=${encodeURIComponent(firmaId)}`,
+};
+
+const loadNotices = (map) => async (ctx, firm) => {
+  const id = firmaIdFor(ctx, firm, 'kep');
+  return map(id ? await getErpJson(ctx, NOTICES.list(id)) : {});
+};
+
+// Ek, yalnızca oturumdaki firmanın gönderilmiş bir kaydına aitse indirilir.
+async function sendNoticeFile(ctx, firm, id, index, res) {
+  const firmaId = firmaIdFor(ctx, firm, 'kep');
+  if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  const list = await getErpJson(ctx, NOTICES.list(firmaId));
+  if (!hasNoticeFile(list, id, index)) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  return pipeErpFile(ctx, NOTICES.file(id, index, firmaId), res);
+}
+
 const EVRAK_FILE_PATH = /^\/api\/v1\/evrak-dosya\/\d+\/\d+$/;
 function evrakFilePath(indirUrl) {
   if (!indirUrl) return null;
@@ -242,7 +266,7 @@ const parseTestFirms = (value) =>
     (value || '')
       .split(',')
       .map((pair) => pair.split('=').map((x) => x.trim()))
-      .filter(([k, v]) => (ALERT_SOURCES[k] || k === 'evrak') && /^\d+$/.test(v || ''))
+      .filter(([k, v]) => (ALERT_SOURCES[k] || k === 'evrak' || k === 'kep') && /^\d+$/.test(v || ''))
   );
 
 const firmaIdFor = (ctx, firm, source) => ctx.testFirms[source] || firm?.firmaId || null;
@@ -445,6 +469,18 @@ const dataRoutes = {
     load: loadApplications,
   },
 
+  // -> { data: [{ id, konu, gonderen, tarih, ozet, ekler: [{ id, ad }] }] }
+  '/api/kep': {
+    needsFirmaId: true,
+    load: loadNotices(mapKep),
+  },
+
+  // -> { data: [{ id, kanal, hedef, konu, icerik, tarih, durum, ekler: [{ id, ad }] }] }
+  '/api/messages': {
+    needsFirmaId: true,
+    load: loadNotices(mapMessages),
+  },
+
   // -> { unvan, vergiNo, nace, yetkili, yerler }
   '/api/firm/profile': {
     needsFirm: true,
@@ -484,6 +520,10 @@ const rawRoutes = {
   },
   'evrak-dosya': (firm, ctx, evrakId, detayId) =>
     evrakId && detayId && EVRAK.file(evrakId, detayId),
+  'kep-sms-email': (firm, ctx, id) => {
+    const firmaId = id || firmaIdFor(ctx, firm, 'kep');
+    return firmaId && NOTICES.list(firmaId);
+  },
 };
 
 // ---- Servis durumu: /__erp/durum ----
@@ -534,6 +574,7 @@ const EXPECTED_FIELDS = {
   borc: ['id', 'tarih', 'cari_no', 'veri', 'bakiye', 'finans', 'evrak_sayi', 'dosyalar'],
   dbs: ['id', 'tarih', 'cari_no', 'veri', 'dbs', 'evrak_sayi', 'dosyalar'],
   evrak: ['id', 'evrak_no', 'evrak_konusu', 'evrak_tipi_isim', 'durum_text', 'gun', 'gelen_t', 'sportal_gelen', 'dosyalar'],
+  kep: ['id', 'konu', 'tarih', 'g_turu_text', 'durum_text', 'created_at', 'metin_text', 'dosyalar'],
 };
 
 const SOURCE_NAMES = {
@@ -551,6 +592,7 @@ const MAPPERS = {
   borc: (body) => mapAlerts({ borc: body.data || [] }),
   dbs: (body) => mapAlerts({ dbs: body.data || [] }),
   evrak: (body) => mapApplications(body),
+  kep: (body) => [mapKep(body), mapMessages(body)],
 };
 
 const elapsed = (start) => `${Date.now() - start} ms`;
@@ -646,6 +688,8 @@ async function runStatusCheck(ctx, firm, session) {
   }
   const evrakId = firmaIdFor(ctx, firm, 'evrak');
   if (evrakId) services.push(['evrak', `evrak (${evrakId})`, EVRAK.list(evrakId)]);
+  const kepId = firmaIdFor(ctx, firm, 'kep');
+  if (kepId) services.push(['kep', `kep-sms-email (${kepId})`, NOTICES.list(kepId)]);
 
   const servisler = {};
   for (const [key, name, path] of services) {
@@ -720,6 +764,7 @@ export function createErpHandler(
     // Dosya uçları aynı kontrolden geçer: isg-<kayıt>-<index>, et-<kayıt>-<slot>
     const isgFile = /^\/api\/firm\/isgaliye\/(\d+)\/files\/(\d+)$/.exec(pathname);
     const evrakFile = /^\/api\/applications\/(\d+)\/files\/(\d+)$/.exec(pathname);
+    const noticeFile = /^\/api\/(?:kep|messages)\/(\d+)\/files\/(\d+)$/.exec(pathname);
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
     const alertFileId = isgFile
@@ -731,6 +776,7 @@ export function createErpHandler(
       !isRaw &&
       !alertFileId &&
       !evrakFile &&
+      !noticeFile &&
       !invoiceList &&
       !invoicePdf
     ) {
@@ -815,6 +861,10 @@ export function createErpHandler(
       if (evrakFile) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
         return await sendApplicationFile(ctx, firm, evrakFile[1], evrakFile[2], res);
+      }
+      if (noticeFile) {
+        if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+        return await sendNoticeFile(ctx, firm, noticeFile[1], noticeFile[2], res);
       }
       // Faturalar klasörden, oturumdaki firmanın vergi numarasıyla okunur.
       if (invoiceList || invoicePdf) {

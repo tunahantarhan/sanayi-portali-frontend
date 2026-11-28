@@ -14,6 +14,7 @@ const SORTERS = {
   sevkNo: (k) => k.sevkNo,
   sevkTarihi: (k) => toTimestamp(k.sevkTarihi),
   aracPlaka: (k) => k.aracPlaka,
+  malzemeKodu: (k) => k.malzemeKodu,
   miktarTon: (k) => k.miktarTon,
 };
 
@@ -43,6 +44,11 @@ export default function Kavaleto() {
   const sortedData = useMemo(() => sortList(data || [], SORTERS, sortConfig), [data, sortConfig]);
   const pages = usePagination(sortedData, `${sortConfig.key}|${sortConfig.direction}`);
   const onSort = (key) => setSortConfig(nextSort(sortConfig, key));
+
+  // Klasörden okunan kayıtlarda araç plakası yok, malzeme kodu var (KAV dosya adı); boş sütun gizlenir.
+  const hasPlaka = (data || []).some((k) => k.aracPlaka);
+  const hasMalzeme = (data || []).some((k) => k.malzemeKodu);
+  const columnCount = 3 + (hasPlaka ? 1 : 0) + (hasMalzeme ? 1 : 0);
 
   return (
     <div className="mx-auto max-w-7xl">
@@ -108,9 +114,16 @@ export default function Kavaleto() {
                 <SortableTh k="sevkTarihi" sortConfig={sortConfig} onSort={onSort}>
                   Sevk Tarihi
                 </SortableTh>
-                <SortableTh k="aracPlaka" sortConfig={sortConfig} onSort={onSort}>
-                  Araç Plakası
-                </SortableTh>
+                {hasPlaka && (
+                  <SortableTh k="aracPlaka" sortConfig={sortConfig} onSort={onSort}>
+                    Araç Plakası
+                  </SortableTh>
+                )}
+                {hasMalzeme && (
+                  <SortableTh k="malzemeKodu" sortConfig={sortConfig} onSort={onSort}>
+                    Malzeme Kodu
+                  </SortableTh>
+                )}
                 <SortableTh k="miktarTon" sortConfig={sortConfig} onSort={onSort} align="right">
                   Miktar (Ton)
                 </SortableTh>
@@ -122,7 +135,7 @@ export default function Kavaleto() {
             <tbody className="divide-y divide-gray-100 bg-white">
               {loading ? (
                 <tr>
-                  <td colSpan="5" className="py-12 text-center text-sm text-gray-500">
+                  <td colSpan={columnCount} className="py-12 text-center text-sm text-gray-500">
                     <div className="flex items-center justify-center gap-2">
                       <Loader2 className="h-5 w-5 animate-spin text-brand" />
                       <span>Kavaleto verileri yükleniyor...</span>
@@ -131,7 +144,7 @@ export default function Kavaleto() {
                 </tr>
               ) : sortedData.length === 0 ? (
                 <tr>
-                  <td colSpan="5" className="py-12 text-center text-sm text-gray-500">
+                  <td colSpan={columnCount} className="py-12 text-center text-sm text-gray-500">
                     Kayıtlı kavaleto / kantar sevk kaydı bulunmamaktadır.
                   </td>
                 </tr>
@@ -144,12 +157,23 @@ export default function Kavaleto() {
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                       {formatDate(item.sevkTarihi)}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-800">
-                        <Truck className="h-3.5 w-3.5 text-gray-500" />
-                        {item.aracPlaka}
-                      </span>
-                    </td>
+                    {hasPlaka && (
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
+                        {item.aracPlaka ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-800">
+                            <Truck className="h-3.5 w-3.5 text-gray-500" />
+                            {item.aracPlaka}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    )}
+                    {hasMalzeme && (
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        {item.malzemeKodu || '—'}
+                      </td>
+                    )}
                     <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-bold text-gray-900">
                       {formatNumber(item.miktarTon, 2)} Ton
                     </td>

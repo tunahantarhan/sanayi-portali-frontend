@@ -33,7 +33,7 @@ import {
   mapMessages,
   withKaziForms,
 } from '../src/services/erpMappers.js';
-import { loadInvoices, sendInvoicePdf } from './invoiceFolder.js';
+import { loadInvoices, loadKavaleto, sendInvoicePdf, sendKavaletoPdf } from './invoiceFolder.js';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const COOKIE = 'portal_dev_sid';
@@ -803,6 +803,9 @@ export function createErpHandler(
     const noticeFile = /^\/api\/(?:kep|messages)\/(\d+)\/files\/(\d+)$/.exec(pathname);
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
+    // Kavaleto kayıtları aynı klasördeki KAV dosyalarından (invoiceFolder.js)
+    const kavaletoList = Boolean(invoiceDir) && pathname === '/api/kavaleto';
+    const kavaletoPdf = invoiceDir && /^\/api\/kavaleto\/([a-f0-9]{20})\/pdf$/.exec(pathname);
     const alertFileId = isgFile
       ? `isg-${isgFile[1]}-${isgFile[2]}`
       : /^\/api\/alerts\/files\/([^/]+)$/.exec(pathname)?.[1];
@@ -815,7 +818,9 @@ export function createErpHandler(
       !kaziForm &&
       !noticeFile &&
       !invoiceList &&
-      !invoicePdf
+      !invoicePdf &&
+      !kavaletoList &&
+      !kavaletoPdf
     ) {
       return next();
     }
@@ -908,6 +913,12 @@ export function createErpHandler(
         return await sendNoticeFile(ctx, firm, noticeFile[1], noticeFile[2], res);
       }
       // Faturalar klasörden, oturumdaki firmanın vergi numarasıyla okunur.
+      if (kavaletoList || kavaletoPdf) {
+        if (!firm?.vergiNo) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+        if (kavaletoList) return sendJson(res, 200, await loadKavaleto(invoiceDir, firm.vergiNo));
+        if (await sendKavaletoPdf(invoiceDir, firm.vergiNo, kavaletoPdf[1], res)) return;
+        return sendError(res, 404, 'NOT_FOUND', 'Kayıt bulunamadı.');
+      }
       if (invoiceList || invoicePdf) {
         if (!firm?.vergiNo) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
         if (invoiceList) return sendJson(res, 200, await loadInvoices(invoiceDir, firm.vergiNo));

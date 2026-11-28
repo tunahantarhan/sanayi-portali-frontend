@@ -83,7 +83,8 @@ export const submitApplication = ({ turId, konu, detay, files }) => {
 
 // ---- Kavaleto ----
 
-// GET /api/kavaleto -> { data: [...] }
+// GET /api/kavaleto -> { data: [{ id, sevkNo, sevkTarihi, miktarTon, malzemeKodu?, aracPlaka?, dosyaId }] }
+// Sunucuda fatura klasöründeki KAV dosyalarından okunur (kavaleto sevk kayıtları, miktar ton).
 export const getKavaletoList = () =>
   (isMockFor('kavaleto') ? mockApi.getKavaleto() : get('/kavaleto')).then((r) => r.data);
 

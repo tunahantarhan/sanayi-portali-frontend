@@ -455,6 +455,7 @@ export const mockKavaleto = [
     sevkTarihi: day(-13),
     miktarTon: 14.25,
     aracPlaka: '34 XX 0001',
+    malzemeKodu: '200-087',
     dosyaId: 'k41',
   },
   {
@@ -463,6 +464,7 @@ export const mockKavaleto = [
     sevkTarihi: day(-20),
     miktarTon: 22.8,
     aracPlaka: '34 XX 0002',
+    malzemeKodu: '200-087',
     dosyaId: 'k38',
   },
   {
@@ -471,6 +473,7 @@ export const mockKavaleto = [
     sevkTarihi: day(-31),
     miktarTon: 18.1,
     aracPlaka: '34 XX 0003',
+    malzemeKodu: '200-087',
     dosyaId: 'k31',
   },
   {
@@ -479,6 +482,7 @@ export const mockKavaleto = [
     sevkTarihi: day(-37),
     miktarTon: 9.6,
     aracPlaka: '34 XX 0004',
+    malzemeKodu: '200-087',
     dosyaId: null,
   },
 ];

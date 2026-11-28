@@ -3,8 +3,7 @@ import { daysUntil } from './format';
 
 export const ALERT_TYPE_LABELS = {
   vadesi_gecmis_borc: 'Vadesi Geçmiş Borç',
-  eksik_teminat: 'Eksik Teminat',
-  eksik_dbs: 'Eksik DBS',
+  eksik_teminat: 'Teminat Eksikliği',
 };
 
 export const TEMINAT_TYPE_LABELS = {

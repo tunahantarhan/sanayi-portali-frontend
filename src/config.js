@@ -141,8 +141,8 @@ export const tenantConfig = {
   accountTabs: [
     { key: 'isgaliye', label: 'İşgaliye' },
     { key: 'vadesi_gecmis_borc', label: 'Vadesi Geçmiş Borç' },
-    { key: 'eksik_teminat', label: 'Eksik Teminat' },
-    { key: 'eksik_dbs', label: 'Eksik DBS' },
+    // Eksik teminat ve eksik DBS tek sekmede, ERP'deki "Teminat Eksikliği" ekranı gibi (27 Kasım)
+    { key: 'eksik_teminat', label: 'Teminat Eksikliği' },
   ],
 
   // Her sayfanın altında gösterilen not (Ahmet Bey, 27 Kasım). Boş bırakılırsa gösterilmez.

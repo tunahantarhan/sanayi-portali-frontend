@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { AlertOctagon, Banknote, ShieldAlert, FileWarning, ChevronRight } from 'lucide-react';
+import { AlertOctagon, Banknote, ShieldAlert, ChevronRight } from 'lucide-react';
 import FileLink from './ui/FileLink';
 import { fileUrls } from '../services/api';
 import { ALERT_TYPE_LABELS } from '../utils/warnings';
@@ -8,10 +8,9 @@ import { formatCurrency, formatDate } from '../utils/format';
 const ICONS = {
   vadesi_gecmis_borc: Banknote,
   eksik_teminat: ShieldAlert,
-  eksik_dbs: FileWarning,
 };
 
-// Vadesi geçmiş borç, eksik teminat ve eksik DBS uyarıları.
+// Vadesi geçmiş borç ve teminat eksikliği (eksik teminat/DBS) uyarıları; her türde yalnızca en son kayıt.
 // Uyarı yoksa hiçbir şey çizmez (Ahmet Bey'in isteği: yoksa hiç görünmesin).
 // Ayrıntılar Hesap Durumu sayfasında, uyarının türüne ait sekmede tablo olarak gösterilir.
 export default function AlertsPanel({ alerts, className = '' }) {

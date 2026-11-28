@@ -85,7 +85,7 @@ export const mockDashboard = {
   ],
 };
 
-// Vadesi geçmiş borç, eksik teminat ve eksik DBS. Yoksa boş dizi gelir ve ekranda hiç görünmez.
+// Vadesi geçmiş borç ve teminat eksikliği (her biri en son kayıt). Yoksa boş dizi gelir ve ekranda hiç görünmez.
 // tarih, cariKod, parsel, yaziSayisi ve türe özel tutarlar yalnızca Hesap Durumu tablolarında kullanılır.
 export const mockAlerts = [
   {
@@ -104,9 +104,10 @@ export const mockAlerts = [
     dosyalar: [{ id: 'borc-1-0', ad: 'borc-bildirimi.pdf' }],
   },
   {
+    // Eksik teminat ve eksik DBS tek kayıt (ERP'deki "Teminat Eksikliği" satırı gibi)
     id: 'et-1',
     tur: 'eksik_teminat',
-    baslik: 'Eksik teminat',
+    baslik: 'Teminat eksikliği',
     aciklama: 'Teminatınızın tamamlanması gerekmektedir.',
     tutar: 150000,
     sonTarih: null,
@@ -114,23 +115,13 @@ export const mockAlerts = [
     cariKod: 'O.DEMO.1.1001',
     parsel: 'A-1',
     yaziSayisi: null,
+    dbs: 300000,
+    eksikDbs: 50000,
+    kalanDbs: 250000,
+    teminat: 250000,
     istenen: 400000,
-    mevcut: 250000,
+    karsilama: 62.5,
     dosyalar: [{ id: 'et-1-0', ad: 'teminat-yazisi.pdf' }],
-  },
-  {
-    id: 'dbs-1',
-    tur: 'eksik_dbs',
-    baslik: 'Eksik DBS',
-    aciklama: 'DBS teminatınızın tamamlanması gerekmektedir.',
-    tutar: 40000,
-    sonTarih: null,
-    tarih: day(-3),
-    cariKod: 'O.DEMO.1.1001',
-    parsel: 'A-1',
-    yaziSayisi: null,
-    dbsLimiti: 60000,
-    dosyalar: [],
   },
 ];
 

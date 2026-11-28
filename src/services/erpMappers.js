@@ -112,25 +112,6 @@ const alertCommon = (k) => ({
   yaziSayisi: k.evrak_sayi || null,
 });
 
-// Eksik teminat: ERP eksik tutarı hazır veriyor (teminat_eksik); yoksa istenen - mevcut.
-export const mapEksikTeminat = (k) => {
-  const talep = num(k.teminat_talep);
-  const mevcut = num(k.teminat);
-  const eksik = num(k.teminat_eksik) ?? (talep != null && mevcut != null ? talep - mevcut : null);
-  return {
-    id: `et-${k.id}`,
-    tur: 'eksik_teminat',
-    baslik: 'Eksik teminat',
-    aciklama: `Teminatınızın tamamlanması gerekmektedir.${yaziSayisi(k)}`,
-    tutar: eksik != null ? Math.max(eksik, 0) : null,
-    sonTarih: null,
-    ...alertCommon(k),
-    istenen: talep,
-    mevcut,
-    dosyalar: toFiles('et', k),
-  };
-};
-
 // Vadesi geçmiş borç: tutar ERP'nin vadesi geçmiş bakiyesi (bakiye = finans.vadesi_gecmis).
 export const mapGecmisBorc = (k) => ({
   id: `borc-${k.id}`,
@@ -145,24 +126,69 @@ export const mapGecmisBorc = (k) => ({
   dosyalar: toFiles('borc', k),
 });
 
-// Eksik DBS: tutar, yazıdaki "Eksik Kalan (istenen) Teminat Tutarı" ile aynı olan yuvarlanmış
-// dbs.eksik_kalan_erp (31 Ekim görselinde 116.000 TL). Yoksa yuvarlanmamış değerler kullanılır.
-export const mapEksikDbs = (k) => ({
-  id: `dbs-${k.id}`,
-  tur: 'eksik_dbs',
-  baslik: 'Eksik DBS',
-  aciklama: `DBS teminatınızın tamamlanması gerekmektedir.${yaziSayisi(k)}`,
-  tutar: num(k.dbs?.eksik_kalan_erp) ?? num(k.dbs?.eksik_kalan) ?? num(k.teminat_eksik_kolon),
-  sonTarih: null,
-  ...alertCommon(k),
-  dbsLimiti: num(k.dbs?.dbs_limit),
-  dosyalar: toFiles('dbs', k),
-});
+// Teminat eksikliği: eksik teminat ve eksik DBS kayıtları ERP'deki "Teminat Eksikliği" ekranındaki
+// gibi tek satırda gösterilir (DBS, eksik DBS, kalan DBS, teminat, talep edilen, eksik teminat,
+// karşılama oranı). DBS ve teminat eksikliği aynı konudur; bir firmada ikisi birden olmaz
+// (Ahmet Bey, 27 Kasım). Kayıt hangi servisten geldiyse (et/dbs) dosyası oradan indirilir.
+const firstNum = (...values) => values.map(num).find((v) => v != null) ?? null;
 
-// Üç uyarı kaynağının ERP listelerinden sözleşmedeki { data: [...] } yanıtı.
-export const mapAlerts = ({ borc = [], et = [], dbs = [] }) => ({
-  data: [...borc.map(mapGecmisBorc), ...et.map(mapEksikTeminat), ...dbs.map(mapEksikDbs)],
-});
+// DBS değerleri DBS servisinde `dbs` nesnesinde, eksik teminat servisinde Logo verisinde (`veri`)
+// gelir: DBSLIMITI, EKSIKDBSLIMITI, KALANDBSLIMITI (28 Kasım, sunucudaki örnek yanıt).
+// Karşılama oranı ERP'nin hesapladığı `oran_yuzde`; yoksa teminat / talep edilen.
+export const mapTeminatEksikligi = (k, kaynak) => {
+  const dbs = firstNum(k.dbs?.dbs_limit, k.veri?.DBSLIMITI);
+  const eksikDbs = firstNum(k.dbs?.dbs_eksik, k.veri?.EKSIKDBSLIMITI);
+  const kalanDbs =
+    firstNum(k.veri?.KALANDBSLIMITI) ?? (dbs != null && eksikDbs != null ? dbs - eksikDbs : null);
+  const teminat = num(k.teminat);
+  const istenen = num(k.teminat_talep);
+  const eksik =
+    firstNum(k.teminat_eksik, k.dbs?.eksik_kalan_erp, k.dbs?.eksik_kalan, k.teminat_eksik_kolon) ??
+    (istenen != null && teminat != null ? istenen - teminat : null);
+  return {
+    id: `${kaynak}-${k.id}`,
+    tur: 'eksik_teminat',
+    baslik: 'Teminat eksikliği',
+    aciklama: `Teminatınızın tamamlanması gerekmektedir.${yaziSayisi(k)}`,
+    tutar: eksik != null ? Math.max(eksik, 0) : null,
+    sonTarih: null,
+    ...alertCommon(k),
+    dbs,
+    eksikDbs,
+    kalanDbs,
+    teminat,
+    istenen,
+    karsilama:
+      firstNum(k.oran_yuzde) ?? (teminat != null && istenen ? (teminat / istenen) * 100 : null),
+    dosyalar: toFiles(kaynak, k),
+  };
+};
+
+// "Her zaman en son tarihli takip kaydına bakılır" (Ahmet Bey, 27 Kasım): tarihe, eşitse id'ye göre.
+const byLatest = (a, b) =>
+  String(b.k.tarih || '').localeCompare(String(a.k.tarih || '')) || Number(b.k.id) - Number(a.k.id);
+const latestOf = (...sources) =>
+  sources.flatMap(([kaynak, list]) => (list || []).map((k) => ({ kaynak, k }))).sort(byLatest)[0] ||
+  null;
+
+// Tamamlanacak bir tutar yoksa uyarı gösterilmez: ERP takip listesinde olup eksiği 0 olan kayıt
+// (ör. teminatı talep edileni aşan firma) "tamamlanması gerekmektedir, ₺0" diye görünüyordu (28 Kasım).
+// Eksik DBS tek başına uyarı sayılmaz: DBS teminatın parçasıdır, teminat karşılanıyorsa eksik yoktur.
+// Tutar bilinmiyorsa (null) kayıt gösterilir.
+const hasShortfall = (alert) => alert.tutar == null || alert.tutar > 0;
+
+// Üç uyarı kaynağının ERP listelerinden sözleşmedeki { data: [...] } yanıtı: en son vadesi geçmiş
+// borç kaydı ve eksik teminat ile eksik DBS kayıtlarından en son tarihli olan; eksiği olmayan atlanır.
+export const mapAlerts = ({ borc = [], et = [], dbs = [] }) => {
+  const sonBorc = latestOf(['borc', borc]);
+  const sonTeminat = latestOf(['et', et], ['dbs', dbs]);
+  return {
+    data: [
+      sonBorc && mapGecmisBorc(sonBorc.k),
+      sonTeminat && mapTeminatEksikligi(sonTeminat.k, sonTeminat.kaynak),
+    ].filter((alert) => alert && hasShortfall(alert)),
+  };
+};
 
 // ---- Başvurular (evrak) ----
 // ERP: GET /api/v1/evrak/{firmaId} -> { data: [{ id, evrak_no, evrak_konusu, evrak_detayi, evrak_tipi,

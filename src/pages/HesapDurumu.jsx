@@ -17,8 +17,8 @@ import {
   toTimestamp,
 } from '../utils/format';
 
-// Hesap Durumu: işgaliye kayıtları ile vadesi geçmiş borç, eksik teminat ve eksik DBS kayıtları,
-// her biri ayrı sekmede tablo olarak. Sekmeler ve sırası config'tedir (accountTabs);
+// Hesap Durumu: işgaliye kayıtları ile vadesi geçmiş borç ve teminat eksikliği (eksik teminat ve
+// eksik DBS tek satırda; her ikisinde de yalnızca en son takip kaydı), her biri ayrı sekmede tablo olarak. Sekmeler ve sırası config'tedir (accountTabs);
 // kaydı olmayan sekme gösterilmez. Sekme adreste tutulur (?sekme=eksik_teminat), ana sayfadaki
 // uyarı kartı doğrudan ilgili sekmeye bağlanır.
 
@@ -122,7 +122,7 @@ const isgaliyeColumns = [
 ];
 
 // Uyarı kayıtlarında ortak sütunlar; `extra` türe özel tutar sütunlarıdır.
-const alertColumns = (extra, amountLabel) => [
+const alertColumns = (extra, amountLabel, after = []) => [
   {
     key: 'tarih',
     label: 'Yazı Tarihi',
@@ -155,6 +155,7 @@ const alertColumns = (extra, amountLabel) => [
     sort: (a) => a.tutar ?? 0,
     render: (a) => <span className='font-semibold text-red-700'>{money(a.tutar)}</span>,
   },
+  ...after,
   {
     key: 'sonTarih',
     label: 'Son Tarih',
@@ -186,11 +187,27 @@ const COLUMNS = {
     [amountColumn('bakiye', 'Toplam Bakiye'), amountColumn('vadesiGelmemis', 'Vadesi Gelmemiş')],
     'Vadesi Geçmiş'
   ),
+  // ERP'deki "Teminat Eksikliği" satırıyla aynı sütunlar; değeri olmayan sütun gizlenir.
   eksik_teminat: alertColumns(
-    [amountColumn('istenen', 'İstenen Teminat'), amountColumn('mevcut', 'Mevcut Teminat')],
-    'Eksik Tutar'
+    [
+      amountColumn('dbs', 'DBS'),
+      amountColumn('eksikDbs', 'Eksik DBS'),
+      amountColumn('kalanDbs', 'Kalan DBS'),
+      amountColumn('teminat', 'Teminat'),
+      amountColumn('istenen', 'Talep Edilen'),
+    ],
+    'Eksik Teminat',
+    [
+      {
+        key: 'karsilama',
+        label: 'Karşılama Oranı',
+        align: 'right',
+        optional: true,
+        sort: (a) => a.karsilama ?? 0,
+        render: (a) => (a.karsilama == null ? '—' : `%${formatNumber(a.karsilama, 2)}`),
+      },
+    ]
   ),
-  eksik_dbs: alertColumns([amountColumn('dbsLimiti', 'DBS Limiti')], 'Eksik Tutar'),
 };
 
 const DEFAULT_SORT = {
@@ -201,8 +218,7 @@ const DEFAULT_SORT = {
 const TAB_INFO = {
   [ISGALIYE]: 'OSB ortak alanlarının kullanımı için düzenlenen işgaliye kayıtları ve tutanakları.',
   vadesi_gecmis_borc: 'Vadesi geçmiş ve ödenmemiş borçlarınız ile ilgili bildirim yazıları.',
-  eksik_teminat: 'Tamamlanması gereken teminat tutarları ve ilgili yazılar.',
-  eksik_dbs: 'Tamamlanması gereken DBS teminatı ve ilgili yazılar.',
+  eksik_teminat: 'Teminat ve DBS durumunuz, tamamlanması gereken tutar ve ilgili yazı.',
 };
 
 function FileList({ files, urlOf, labelOf }) {

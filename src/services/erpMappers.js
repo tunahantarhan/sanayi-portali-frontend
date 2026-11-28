@@ -313,7 +313,19 @@ const NOTICE_CHANNELS = {
   sms: 'sms',
   kep: 'kep',
 };
-const noticeChannel = (k) => NOTICE_CHANNELS[statusKey(k.g_turu_text)] || null;
+// KEP'in kodu 1 (Saed Bey, 27 Kasım); metin gelmezse koda bakılır.
+const KEP_KODU = 1;
+const noticeChannel = (k) =>
+  NOTICE_CHANNELS[statusKey(k.g_turu_text)] || (Number(k.g_turu) === KEP_KODU ? 'kep' : null);
+
+// HTML'den üretilen metindeki boş satırlar (boş paragraflar, &nbsp;) ekranda büyük boşluk bırakıyordu
+// (Ahmet Bey, 27 Kasım): satırlar kırpılır, boş satırlar atılır.
+const noticeText = (k) =>
+  String(k.metin_text || '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\u00a0/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n');
 
 // Yalnızca gönderilmiş kayıtlar gösterilir (taslak veya bekleyen kayıt firmaya görünmez).
 const isSentNotice = (k) => statusKey(k.durum_text) === 'gonderildi';
@@ -341,7 +353,7 @@ export const mapKep = (erp) => ({
       konu: k.konu || '',
       gonderen: null,
       tarih: noticeDate(k),
-      ozet: (k.metin_text || '').trim() || null,
+      ozet: noticeText(k) || null,
       ekler: noticeFiles(k),
     })),
 });
@@ -356,7 +368,7 @@ export const mapMessages = (erp) => ({
       kanal: noticeChannel(k),
       hedef: null,
       konu: k.konu || null,
-      icerik: (k.metin_text || '').trim(),
+      icerik: noticeText(k),
       tarih: noticeDate(k),
       durum: 'iletildi',
       ekler: noticeFiles(k),

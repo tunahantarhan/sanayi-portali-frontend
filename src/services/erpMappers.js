@@ -174,12 +174,12 @@ export const mapAlerts = ({ borc = [], et = [], dbs = [] }) => ({
 
 // Dosya türü: 1 Gelen Evrak (firmanın talebi), 2 Giden Evrak (OSB'nin cevabı).
 const GIDEN_EVRAK = 2;
-const hasGiden = (k) => (k.dosyalar || []).some((d) => Number(d.evrak_tipi) === GIDEN_EVRAK);
 
-// Durum (Ahmet Bey, 27 Kasım): ERP'de kapandıysa veya evrakın gideni (cevabı) varsa "kapali",
-// diğer her durumda "islemde" (ekranda Açık). Kapanan evrakın gün sayısı her zaman 0.
+// Durum ERP'deki durumdur: KAPANDI/KAPALI ise "kapali", diğer her durumda "islemde" (ekranda Açık).
+// Kapanan evrakın gün sayısı her zaman 0 (Ahmet Bey, 27 Kasım). Gideni olan evrak ERP'de açık
+// olabildiği için "gideni varsa kapandı" kuralı 27 Kasım 17:20'de kaldırıldı (Saed Bey, Ahmet Bey).
 const CLOSED_STATUSES = new Set(['kapandi', 'kapali']);
-const isClosed = (k) => CLOSED_STATUSES.has(statusKey(k.durum_text)) || hasGiden(k);
+const isClosed = (k) => CLOSED_STATUSES.has(statusKey(k.durum_text));
 
 const MIME_EXT = {
   'application/pdf': 'pdf',
@@ -203,21 +203,20 @@ export const applicationFiles = (k) =>
       cevap: Number(d.evrak_tipi) === GIDEN_EVRAK,
     }));
 
-// Dosya adı gelmediği için kaydın içindeki sıradan ad üretilir: "Dosya 1.pdf".
+// Dosya adı gelmediği için kaydın içindeki sıradan ad üretilir: "EK-1.pdf" (ekranda da EK-1, EK-2).
 const toApplicationFile = ({ id, mime, boyut }, i) => {
   const ext = MIME_EXT[mime];
-  return { id, ad: `Dosya ${i + 1}${ext ? `.${ext}` : ''}`, boyut };
+  return { id, ad: `EK-${i + 1}${ext ? `.${ext}` : ''}`, boyut };
 };
 
-// Evrakın geliş kanalı. Saed Bey ERP'de bir seçim alanı ekleyip `sportal_gelen`'i
-// 1 firma, 2 OSB, 3 portal olarak göndereceğini yazdı (27 Kasım); 0 ERP'de eklenen evrak.
-// 1 eskiden "portaldan açılan" anlamındaydı ve bazı eski kayıtlarda örnek olarak verildi;
-// yeni anlamı teyit edilene kadar etiketsiz kalır. Etiketsiz kayıtlar "Başvurularım"da görünür.
-const ERP_CHANNELS = { 2: 'osb', 3: 'portal' };
+// Evrakın geliş kanalı (Saed Bey, 27 Kasım 17:29): `sportal_gelen` yalnızca 1 ya da 0/null gelir.
+// 1 = portaldan (POST) açılan evrak; 0/null = ERP'de eklenen evrak, etiketsiz kalır ve
+// "Başvurularım"da görünür. ERP'dekilerin ayrıca ayrılıp ayrılmayacağına Ahmet Bey karar verecek.
+const ERP_CHANNELS = { 1: 'portal' };
 const applicationChannel = (k) => ERP_CHANNELS[Number(k.sportal_gelen)] || null;
 
 export const mapApplication = (k) => {
-  // Ekrandaki sırayla (önce talep, sonra cevap) numaralanır: Dosya 1, Dosya 2...
+  // Ekrandaki sırayla (önce talep, sonra cevap) numaralanır: EK-1, EK-2...
   const all = applicationFiles(k);
   const files = [...all.filter((f) => !f.cevap), ...all.filter((f) => f.cevap)];
   const named = files.map(toApplicationFile);

@@ -118,11 +118,12 @@ function FileList({ app }) {
   if (files.length === 0 && !kaziReady) return <span className='text-xs text-gray-400'>—</span>;
   return (
     <div className='flex flex-col items-start gap-1'>
-      {files.map((f) => (
+      {/* Dosyalar ekranda EK-1, EK-2 diye sıralanır (Ahmet Bey, 27 Kasım); indirilen dosya adı korunur */}
+      {files.map((f, i) => (
         <FileLink
           key={f.id}
           url={fileUrls.applicationFile(app.id, f.id)}
-          label={f.ad}
+          label={`EK-${i + 1}`}
           fileName={f.ad}
           className='max-w-[220px] text-xs'
         />

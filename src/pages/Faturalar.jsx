@@ -299,7 +299,7 @@ export default function Faturalar() {
                     Tutar
                   </SortableTh>
                   <th scope='col' className='px-6 py-4 text-right text-sm font-semibold text-gray-900'>
-                    PDF
+                    Fatura
                   </th>
                 </tr>
               </thead>
@@ -370,7 +370,7 @@ export default function Faturalar() {
                         <td className='whitespace-nowrap px-6 py-4 text-right text-sm'>
                           <FileLink
                             url={fileUrls.invoicePdf(invoice.id)}
-                            label='PDF'
+                            label='EK'
                             fileName={`${invoice.tip}_${invoice.donem}${invoice.tesisatNo ? `_${invoice.tesisatNo}` : ''}.pdf`}
                           />
                         </td>

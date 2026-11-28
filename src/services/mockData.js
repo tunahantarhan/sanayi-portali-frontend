@@ -54,6 +54,7 @@ export const mockDashboard = {
       icerik:
         'Bölgemiz genelinde enerji tedarik sürekliliğini korumak adına tüm abonelerimizin vadesi geçmiş elektrik faturalarını en geç ay sonuna kadar kapatmaları önemle rica olunur.',
       tarih: minutesAgo(60 * 20),
+      dosya: true,
     },
     {
       id: 2,

@@ -32,7 +32,8 @@ export const getSession = () => (isMockFor('auth') ? mockApi.me() : get('/auth/m
 
 // ---- Ana sayfa ----
 
-// GET /api/dashboard -> { duyurular }
+// GET /api/dashboard -> { duyurular: [{ id, tur, baslik, ozet, icerik?, tarih, dosya? }] }
+//   Kaynak: ERP duyuru servisi. dosya true ise ek fileUrls.announcementFile ile indirilir.
 export const getDashboardData = () =>
   isMockFor('dashboard') ? mockApi.getDashboard() : get('/dashboard');
 
@@ -180,6 +181,8 @@ export const fileUrls = {
         ),
   alertFile: (fileId) =>
     isMockFor('alerts') ? null : buildApiUrl(`/alerts/files/${encodeURIComponent(fileId)}`),
+  announcementFile: (duyuruId) =>
+    fileUrl('dashboard', `/dashboard/duyurular/${encodeURIComponent(duyuruId)}/dosya`),
   kepAttachment: (kepId, fileId) =>
     fileUrl('kep', `/kep/${encodeURIComponent(kepId)}/files/${encodeURIComponent(fileId)}`),
   messageAttachment: (messageId, fileId) =>

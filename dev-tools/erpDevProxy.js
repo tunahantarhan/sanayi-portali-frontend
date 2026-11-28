@@ -21,10 +21,12 @@ import {
   ALERT_FILE_KEYS,
   alertFileIdPattern,
   applicationFiles,
+  hasAnnouncementFile,
   hasNoticeFile,
   isKaziFormReady,
   kaziFormOf,
   mapAlerts,
+  mapAnnouncements,
   mapApplications,
   mapApplicationTypes,
   mapFirmProfile,
@@ -183,6 +185,27 @@ const EVRAK = {
   list: (firmaId) => `/api/v1/evrak/${firmaId}`,
   file: (evrakId, detayId) => `/api/v1/evrak-dosya/${evrakId}/${detayId}`,
 };
+
+// Duyurular: ana sayfadaki "Duyurular ve Uyarılar" paneli (28 Kasım).
+const DUYURU = {
+  list: (firmaId) => `/api/v1/duyurular/${firmaId}`,
+  file: (id, firmaId) => `/api/v1/duyurular-dosya/${id}?firma_id=${encodeURIComponent(firmaId)}`,
+};
+
+async function loadDashboard(ctx, firm) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  return mapAnnouncements(firmaId ? await getErpJson(ctx, DUYURU.list(firmaId)) : {});
+}
+
+// Duyuru eki, yalnızca firmanın duyuru listesinde varsa indirilir.
+async function sendAnnouncementFile(ctx, firm, id, res) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  if (!hasAnnouncementFile(await getErpJson(ctx, DUYURU.list(firmaId)), id)) {
+    return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  }
+  return pipeErpFile(ctx, DUYURU.file(id, firmaId), res);
+}
 
 // Kazı formları ilgili evrakın satırında gösterilir (ayrı ekran yok, Ahmet Bey 27 Kasım).
 const KAZI = {
@@ -507,6 +530,12 @@ const dataRoutes = {
     load: loadNotices(mapMessages),
   },
 
+  // -> { duyurular: [{ id, tur, baslik, ozet, tarih, dosya }] }
+  '/api/dashboard': {
+    needsFirmaId: true,
+    load: loadDashboard,
+  },
+
   // -> { unvan, vergiNo, nace, yetkili, yerler }
   '/api/firm/profile': {
     needsFirm: true,
@@ -546,6 +575,10 @@ const rawRoutes = {
   },
   'evrak-dosya': (firm, ctx, evrakId, detayId) =>
     evrakId && detayId && EVRAK.file(evrakId, detayId),
+  duyurular: (firm, ctx, id) => {
+    const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
+    return firmaId && DUYURU.list(firmaId);
+  },
   'kazi-formlari': (firm, ctx, id) => {
     const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
     return firmaId && KAZI.list(firmaId);
@@ -801,6 +834,7 @@ export function createErpHandler(
     const evrakFile = /^\/api\/applications\/(\d+)\/files\/(\d+)$/.exec(pathname);
     const kaziForm = /^\/api\/applications\/(\d+)\/kazi-formu$/.exec(pathname);
     const noticeFile = /^\/api\/(?:kep|messages)\/(\d+)\/files\/(\d+)$/.exec(pathname);
+    const announcementFile = /^\/api\/dashboard\/duyurular\/(\d+)\/dosya$/.exec(pathname);
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
     // Kavaleto kayıtları aynı klasördeki KAV dosyalarından (invoiceFolder.js)
@@ -817,6 +851,7 @@ export function createErpHandler(
       !evrakFile &&
       !kaziForm &&
       !noticeFile &&
+      !announcementFile &&
       !invoiceList &&
       !invoicePdf &&
       !kavaletoList &&
@@ -903,6 +938,10 @@ export function createErpHandler(
       if (evrakFile) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
         return await sendApplicationFile(ctx, firm, evrakFile[1], evrakFile[2], res);
+      }
+      if (announcementFile) {
+        if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+        return await sendAnnouncementFile(ctx, firm, announcementFile[1], res);
       }
       if (kaziForm) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');

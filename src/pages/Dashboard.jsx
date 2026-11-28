@@ -28,11 +28,13 @@ import {
   getFirmProfile,
   getConsumption,
   getRecentNotices,
+  fileUrls,
 } from '../services/api';
 import { isUnavailable } from '../services/http';
 import useApi from '../hooks/useApi';
 import AlertsPanel from '../components/AlertsPanel';
 import Modal from '../components/ui/Modal';
+import FileLink from '../components/ui/FileLink';
 import { LoadingState, ErrorState, EmptyState } from '../components/ui/PageState';
 import { buildExpiryWarnings } from '../utils/warnings';
 import {
@@ -132,6 +134,19 @@ function ConsumptionCard({ card, value }) {
         <Icon className={`h-6 w-6 ${card.fillClass}`} />
       </div>
     </div>
+  );
+}
+
+// Duyurunun eki (ERP'de dosyası varsa)
+function AnnouncementFile({ item }) {
+  if (!item.dosya) return null;
+  return (
+    <FileLink
+      url={fileUrls.announcementFile(item.id)}
+      label='EK'
+      fileName={`duyuru-${item.id}.pdf`}
+      className='mt-2 text-xs'
+    />
   );
 }
 
@@ -377,10 +392,11 @@ export default function Dashboard() {
                     <h4 className='text-sm font-bold text-gray-900'>{item.baslik}</h4>
                     <span className='text-xs text-gray-400'>{formatDate(item.tarih)}</span>
                   </div>
-                  <p className='mt-1 text-sm text-gray-700'>{item.ozet}</p>
+                  <p className='mt-1 whitespace-pre-line text-sm text-gray-700'>{item.ozet}</p>
                   {item.icerik && (
                     <p className='mt-2 text-xs leading-relaxed text-gray-500'>{item.icerik}</p>
                   )}
+                  <AnnouncementFile item={item} />
                 </div>
               </div>
             ))}
@@ -413,6 +429,7 @@ export default function Dashboard() {
                 {selectedAnnouncement.icerik}
               </div>
             )}
+            <AnnouncementFile item={selectedAnnouncement} />
           </div>
         </Modal>
       )}

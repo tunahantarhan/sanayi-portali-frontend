@@ -406,3 +406,53 @@ export const hasNoticeFile = (erp, id, index) =>
   sentNotices(erp).some(
     (k) => String(k.id) === String(id) && noticeFiles(k).some((f) => f.id === String(index))
   );
+
+// ---- Duyurular ----
+// ERP: GET /api/v1/duyurular/{firmaId} -> { success, data: [{ duyuru_no, duyuru (düz yazı ya da
+//   HTML), konu, created_at: { date: "YYYY-MM-DD HH:mm:ss.uuuuuu", timezone }, has_dosya,
+//   dosya_indir_url }] }  (28 Kasım, Saed Bey)
+// Dosya: GET /api/v1/duyurular-dosya/{duyuru_no}?firma_id={firmaId}
+// HTML firmaya olduğu gibi basılmaz: etiketler atılır, yaygın karakter kodları çözülür.
+
+const HTML_ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+export const htmlToText = (html) =>
+  String(html || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h\d)>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#\d+|[a-z]+);/gi, (m, code) =>
+      code[0] === '#' ? String.fromCharCode(Number(code.slice(1))) : (HTML_ENTITIES[code] ?? m)
+    )
+    .split('\n')
+    .map((line) => line.replace(/[\s\u00a0]+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n');
+
+// "2026-10-02 15:51:39.000000" -> "2026-10-02T15:51:39"
+const erpDateTime = (v) =>
+  v
+    ? String(v)
+        .replace(' ', 'T')
+        .replace(/\.\d+$/, '')
+    : null;
+
+// -> { duyurular: [{ id, tur, baslik, ozet, tarih, dosya }] }  (en yeni önce)
+export const mapAnnouncements = (erp) => ({
+  duyurular: (erp.data || [])
+    .map((d) => {
+      const metin = htmlToText(d.duyuru);
+      return {
+        id: d.duyuru_no,
+        tur: 'bilgi',
+        baslik: d.konu || metin || 'Duyuru',
+        ozet: metin || d.konu || '',
+        tarih: erpDateTime(d.created_at?.date ?? d.created_at),
+        dosya: Number(d.has_dosya) === 1,
+      };
+    })
+    .sort((a, b) => String(b.tarih || '').localeCompare(String(a.tarih || ''))),
+});
+
+export const hasAnnouncementFile = (erp, id) =>
+  (erp.data || []).some((d) => String(d.duyuru_no) === String(id) && Number(d.has_dosya) === 1);

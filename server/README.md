@@ -46,6 +46,8 @@ Start-Website -Name 'SanayiPortali'
 
 `portal.env` dosyasında en az `ERP_DEV_URL` ve `ERP_DEV_KEY` olmalıdır. Diğer satırlar (test firmaları, `VITE_` değişkenleri) bu modda kullanılmaz.
 
+Evrak gönderimi ERP'de gerçek kayıt açtığı için yalnızca `ERP_SUBMIT_FIRMS` satırındaki vergi numaralarına açıktır (virgülle ayrılmış, `*` herkese açar). Satır yoksa gönderim kapalıdır ve form "Başvuru gönderimi henüz açılmadı" hatası verir. `portal.env` değişince sitenin yeniden başlatılması gerekir.
+
 Kontrol için sunucuda `http://localhost:8080` açılır. Hata olursa `C:\inetpub\sanayi-portali\logs` içindeki son dosyaya bakılır.
 
 ## Güncelleme

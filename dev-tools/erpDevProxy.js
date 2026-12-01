@@ -180,11 +180,146 @@ const ALERT_SOURCES = {
   },
 };
 
-// Başvurular (Başvuru & Evrak Takip). POST henüz bağlı değil (ERP'de "portal" seçeneği bekleniyor).
+// Başvurular (Başvuru & Evrak Takip). Evrak ekleme (POST) 28 Kasım'da hazır (Saed Bey).
 const EVRAK = {
   list: (firmaId) => `/api/v1/evrak/${firmaId}`,
   file: (evrakId, detayId) => `/api/v1/evrak-dosya/${evrakId}/${detayId}`,
+  create: '/api/v1/evrak',
 };
+
+// ---- Evrak gönderimi: POST /api/applications ----
+// Tarayıcıdan multipart (turId, konu, detay, files[]) gelir; kurallar yeniden denetlenir ve
+// ERP'ye firma oturumdan alınarak iletilir. Kurallar ön yüzdekiyle aynıdır (Basvurular.jsx).
+// ERP'de gerçek kayıt açtığı için yalnızca ERP_SUBMIT_FIRMS'teki vergi numaralarına açıktır
+// (portal.env, virgülle ayrılmış; "*" herkese açar). Tanımlı değilse gönderim kapalıdır.
+const SUBMIT = {
+  maxFiles: 10,
+  maxFileSize: 5 * 1024 * 1024,
+  konu: [3, 200],
+  detay: [10, 4000],
+};
+const MAX_SUBMIT_BODY = SUBMIT.maxFiles * SUBMIT.maxFileSize + 1024 * 1024;
+
+// Uzantıyla birlikte dosyanın ilk baytları da kontrol edilir (adı değiştirilmiş dosyalar için).
+const PDF = [0x25, 0x50, 0x44, 0x46];
+const JPEG = [0xff, 0xd8, 0xff];
+const PNG = [0x89, 0x50, 0x4e, 0x47];
+const FILE_SIGNATURES = { pdf: PDF, jpg: JPEG, jpeg: JPEG, png: PNG };
+
+const submitAllowed = (env, vergiNo) => {
+  const list = (env.ERP_SUBMIT_FIRMS || '').split(',').map((s) => s.trim());
+  return list.includes('*') || (Boolean(vergiNo) && list.includes(vergiNo));
+};
+
+const readRawBody = (req, limit) =>
+  new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        req.destroy();
+        reject(new Error('BODY_TOO_LARGE'));
+      } else {
+        chunks.push(chunk);
+      }
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+
+const istanbulToday = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
+
+// Hata varsa kullanıcıya gösterilecek mesajı, yoksa null döner.
+async function checkSubmitFile(file) {
+  if (typeof file === 'string') return 'Dosya okunamadı.';
+  const ext = file.name.split('.').pop().toLowerCase();
+  const signature = FILE_SIGNATURES[ext];
+  if (!signature) return `${file.name}: Yalnızca PDF, JPEG ve PNG dosyaları yüklenebilir.`;
+  if (file.size === 0) return `${file.name}: Dosya boş.`;
+  if (file.size > SUBMIT.maxFileSize) return `${file.name}: Dosya boyutu 5 MB'ı aşamaz.`;
+  const head = new Uint8Array(await file.slice(0, signature.length).arrayBuffer());
+  if (!signature.every((b, i) => head[i] === b)) {
+    return `${file.name}: Dosya içeriği uzantısıyla uyuşmuyor.`;
+  }
+  return null;
+}
+
+async function submitApplication(ctx, firm, req, res) {
+  if (!submitAllowed(ctx.env, firm.vergiNo)) {
+    return sendError(res, 403, 'SUBMIT_CLOSED', 'Başvuru gönderimi henüz açılmadı.');
+  }
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+  const contentType = req.headers['content-type'] || '';
+  if (!contentType.startsWith('multipart/form-data')) {
+    return sendError(res, 415, 'BAD_FORM', 'Form biçimi geçersiz.');
+  }
+  if (Number(req.headers['content-length'] || 0) > MAX_SUBMIT_BODY) {
+    return sendError(res, 413, 'TOO_LARGE', 'Dosyaların toplam boyutu çok büyük.');
+  }
+
+  let form;
+  try {
+    const body = await readRawBody(req, MAX_SUBMIT_BODY);
+    form = await new Response(body, { headers: { 'content-type': contentType } }).formData();
+  } catch (err) {
+    if (err.message === 'BODY_TOO_LARGE') {
+      return sendError(res, 413, 'TOO_LARGE', 'Dosyaların toplam boyutu çok büyük.');
+    }
+    return sendError(res, 400, 'BAD_FORM', 'Form okunamadı.');
+  }
+
+  const turId = String(form.get('turId') || '');
+  const konu = String(form.get('konu') || '').trim();
+  const detay = String(form.get('detay') || '').trim();
+  const files = form.getAll('files[]');
+  const errors = [];
+  const inRange = (text, [min, max]) => text.length >= min && text.length <= max;
+  if (!inRange(konu, SUBMIT.konu)) errors.push('Konu 3-200 karakter olmalıdır.');
+  if (!inRange(detay, SUBMIT.detay)) errors.push('Açıklama 10-4000 karakter olmalıdır.');
+  if (!files.length) errors.push('En az bir dosya ekleyiniz.');
+  if (files.length > SUBMIT.maxFiles) errors.push(`En fazla ${SUBMIT.maxFiles} dosya yüklenebilir.`);
+  for (const file of files.slice(0, SUBMIT.maxFiles)) {
+    const fileError = await checkSubmitFile(file);
+    if (fileError) errors.push(fileError);
+  }
+  // Tür, portalde gösterilen evrak tiplerinden biri olmalı.
+  const types = mapApplicationTypes(await getErpJson(ctx, '/api/v1/evrak-tipler')).data;
+  if (!types.some((t) => String(t.id) === turId)) errors.push('Başvuru türü geçersiz.');
+  if (errors.length) return sendError(res, 400, 'VALIDATION', errors.join(' '));
+
+  const out = new FormData();
+  out.append('firma_id', String(firmaId));
+  out.append('id_evrak_tipi', turId);
+  out.append('evrak_tarihi', istanbulToday());
+  out.append('konu', konu);
+  out.append('detay', detay);
+  for (const file of files) out.append('files[]', file, file.name);
+
+  const auth = authHeaderOf(ctx);
+  const response = await fetch(new URL(EVRAK.create, ctx.env.ERP_DEV_URL), {
+    method: 'POST',
+    headers: { ...(auth ? { Authorization: auth } : {}), Accept: 'application/json' },
+    body: out,
+    signal: AbortSignal.timeout(60000),
+  });
+  const text = await response.text();
+  let result;
+  try {
+    result = JSON.parse(text) || {};
+  } catch {
+    result = {};
+  }
+  if (!response.ok || !result.id) {
+    const detail = result.message || result.error?.message || text.slice(0, 300);
+    ctx.log(`evrak POST (firma ${firmaId}) -> ERP ${response.status}: ${detail}`);
+    return sendError(res, 502, 'ERP_ERROR', "Başvuru ERP'ye iletilemedi. Lütfen tekrar deneyiniz.");
+  }
+  ctx.log(`evrak POST (firma ${firmaId}) -> evrak ${result.id}, ${files.length} dosya`);
+  return sendJson(res, 201, { id: result.id, evrakNo: String(result.evrak_no ?? result.id) });
+}
 
 // Duyurular: ana sayfadaki "Duyurular ve Uyarılar" paneli (28 Kasım).
 const DUYURU = {
@@ -857,6 +992,7 @@ export function createErpHandler(
     // Takip yazısının KEP eki, uyarı dosyasıyla aynı dosyadır (borc-<kayıt>-<slot>).
     const takipKepFile = /^\/api\/kep\/((?:borc|et|dbs)-\d+)\/files\/(\d+)$/.exec(pathname);
     const announcementFile = /^\/api\/dashboard\/duyurular\/(\d+)\/dosya$/.exec(pathname);
+    const isSubmit = req.method === 'POST' && pathname === '/api/applications';
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
     // Kavaleto kayıtları aynı klasördeki KAV dosyalarından (invoiceFolder.js)
@@ -893,6 +1029,12 @@ export function createErpHandler(
         const handler = authRoutes[`${req.method} ${pathname}`];
         if (!handler) return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Desteklenmiyor.');
         return await handler(ctx, req, res);
+      }
+
+      if (isSubmit) {
+        const submitFirm = resolveFirm(ctx, req);
+        if (!submitFirm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+        return await submitApplication(ctx, submitFirm, req, res);
       }
 
       if (req.method !== 'GET') {

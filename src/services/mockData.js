@@ -583,7 +583,12 @@ export const mockIsgaliye = [
     aciklama: 'Ortak alana malzeme konulması.',
     dosyalar: [
       { id: '0', ad: 'tutanak.pdf', boyut: 98000 },
-      { id: '1', ad: 'fotograf.jpg', boyut: 2400000 },
+      // Çok fotoğraflı kayıt: dosyalar satırın altında açılır.
+      ...Array.from({ length: 18 }, (_, i) => ({
+        id: String(i + 1),
+        ad: `ornek-saha-fotografi-${pad(i + 1)}.jpg`,
+        boyut: 240000 + i * 27000,
+      })),
     ],
   },
 ];

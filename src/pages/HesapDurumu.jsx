@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Inbox, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Inbox, Paperclip, RefreshCw } from 'lucide-react';
 import { tenantConfig } from '../config';
 import { getAlerts, getIsgaliye, fileUrls } from '../services/api';
 import useApi from '../hooks/useApi';
@@ -30,21 +30,25 @@ const STATUS_STYLES = {
   onaylandi: 'bg-amber-50 text-amber-700 ring-amber-600/20',
 };
 
-const period = (k) => {
-  if (!k.baslangic) return '—';
-  const range =
-    k.bitis && k.bitis !== k.baslangic
-      ? `${formatDate(k.baslangic)} – ${formatDate(k.bitis)}`
-      : formatDate(k.baslangic);
-  return k.gun ? `${range} (${k.gun} gün)` : range;
-};
-
 const money = (v) => (v == null ? '—' : formatCurrency(v));
 
 const muted = (text) => <span className='mt-0.5 block text-xs text-gray-500'>{text}</span>;
 
+const period = (k) => {
+  if (!k.baslangic) return '—';
+  return (
+    <>
+      {formatDate(k.baslangic)}
+      {k.bitis && k.bitis !== k.baslangic && ` – ${formatDate(k.bitis)}`}
+      {k.gun ? muted(`${k.gun} gün`) : null}
+    </>
+  );
+};
+
 // ---- Sütunlar ----
 // sort: sıralama değeri, render: hücre, optional: hiçbir kayıtta değer yoksa sütun gizlenir.
+// fileUrl: dosya sütunu. collapse: dosyalar hücrede değil, düğmeyle satırın altında açılır
+// (işgaliyede bir kayıtta 20'ye yakın fotoğraf olabiliyor, satır onların boyuna uzuyordu).
 
 const isgaliyeColumns = [
   {
@@ -56,7 +60,7 @@ const isgaliyeColumns = [
         <span className='font-medium text-gray-900'>{k.tur || 'İşgaliye'}</span>
         {k.parsel && muted(`Parsel ${k.parsel}`)}
         {k.aciklama && (
-          <span className='mt-1 block max-w-xs whitespace-normal text-xs text-gray-500'>
+          <span className='mt-0.5 block min-w-[10rem] max-w-xs whitespace-normal text-xs text-gray-500'>
             {k.aciklama}
           </span>
         )}
@@ -110,14 +114,9 @@ const isgaliyeColumns = [
   },
   {
     key: 'dosyalar',
-    label: 'Tutanak / Fotoğraf',
-    render: (k) => (
-      <FileList
-        files={k.dosyalar}
-        urlOf={(f) => fileUrls.isgaliyeFile(k.id, f.id)}
-        labelOf={(f) => (f.boyut ? `${f.ad} (${formatFileSize(f.boyut)})` : f.ad)}
-      />
-    ),
+    label: 'Belgeler',
+    fileUrl: (k, f) => fileUrls.isgaliyeFile(k.id, f.id),
+    collapse: true,
   },
 ];
 
@@ -166,9 +165,7 @@ const alertColumns = (extra, amountLabel, after = []) => [
   {
     key: 'dosyalar',
     label: 'Yazı',
-    render: (a) => (
-      <FileList files={a.dosyalar} urlOf={(f) => fileUrls.alertFile(f.id)} labelOf={(f) => f.ad} />
-    ),
+    fileUrl: (a, f) => fileUrls.alertFile(f.id),
   },
 ];
 
@@ -221,15 +218,38 @@ const TAB_INFO = {
   eksik_teminat: 'Teminat ve DBS durumunuz, tamamlanması gereken tutar ve ilgili yazı.',
 };
 
-function FileList({ files, urlOf, labelOf }) {
+function FilesCell({ files, urlOf, collapse, open, onToggle, panelId }) {
   if (!files?.length) return <span className='text-sm text-gray-400'>—</span>;
+
+  if (collapse) {
+    return (
+      <button
+        type='button'
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+          open
+            ? 'border-brand/30 bg-brand/10 text-brand'
+            : 'border-gray-200 bg-white text-gray-700 hover:border-brand/30 hover:text-brand'
+        }`}
+      >
+        <Paperclip className='h-3.5 w-3.5 shrink-0' />
+        {files.length} dosya
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+    );
+  }
+
   return (
-    <div className='flex flex-col gap-1'>
+    <div className='flex flex-col items-start gap-1'>
       {files.map((f) => (
         <FileLink
           key={f.id}
           url={urlOf(f)}
-          label={labelOf(f)}
+          label={f.ad}
           fileName={f.ad}
           className='max-w-[220px] text-xs'
         />
@@ -238,8 +258,28 @@ function FileList({ files, urlOf, labelOf }) {
   );
 }
 
+// Satırın altında açılan dosya bölümü. Tablo yana kaydırılsa da (mobil) görünen alana sığar.
+function FilesPanel({ files, urlOf }) {
+  return (
+    <div className='sticky left-0 grid w-[100cqw] grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-2 px-4 py-4'>
+      {files.map((f) => (
+        <div
+          key={f.id}
+          className='flex min-w-0 items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2'
+        >
+          <FileLink url={urlOf(f)} label={f.ad} fileName={f.ad} className='min-w-0 text-xs' />
+          {f.boyut != null && (
+            <span className='shrink-0 text-xs text-gray-400'>{formatFileSize(f.boyut)}</span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function RecordTable({ tabKey, rows }) {
   const [sortConfig, setSortConfig] = useState(DEFAULT_SORT[tabKey] || DEFAULT_SORT.default);
+  const [openIds, setOpenIds] = useState([]); // dosyaları açık olan satırlar
 
   const columns = COLUMNS[tabKey].filter(
     (c) => !c.optional || rows.some((r) => r[c.key] != null && r[c.key] !== '')
@@ -259,6 +299,11 @@ function RecordTable({ tabKey, rows }) {
 
   const pages = usePagination(sorted, `${sortConfig.key}|${sortConfig.direction}`);
 
+  const toggleFiles = (id) =>
+    setOpenIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+
+  const fileUrl = columns.find((c) => c.fileUrl)?.fileUrl;
+
   const handleSort = (key) => {
     const direction = sortConfig.key === key && sortConfig.direction === 'asc' ? 'desc' : 'asc';
     setSortConfig({ key, direction });
@@ -266,8 +311,8 @@ function RecordTable({ tabKey, rows }) {
 
   return (
     <>
-      <div className='overflow-x-auto'>
-        <table className='min-w-full divide-y divide-gray-200'>
+      <div className='overflow-x-auto [container-type:inline-size]'>
+        <table className='min-w-full divide-y divide-gray-200 [&_td]:px-4 [&_th]:px-4'>
           <thead className='select-none bg-gray-50/50'>
             <tr>
               {columns.map((c) =>
@@ -285,7 +330,7 @@ function RecordTable({ tabKey, rows }) {
                   <th
                     key={c.key}
                     scope='col'
-                    className='whitespace-nowrap px-6 py-4 text-left text-sm font-semibold text-gray-900'
+                    className='whitespace-nowrap py-4 text-left text-sm font-semibold text-gray-900'
                   >
                     {c.label}
                   </th>
@@ -294,20 +339,45 @@ function RecordTable({ tabKey, rows }) {
             </tr>
           </thead>
           <tbody className='divide-y divide-gray-100 bg-white'>
-            {pages.pageItems.map((row) => (
-              <tr key={row.id} className='align-top transition-colors hover:bg-gray-50/70'>
-                {columns.map((c) => (
-                  <td
-                    key={c.key}
-                    className={`whitespace-nowrap px-6 py-4 text-sm text-gray-600 ${
-                      c.align === 'right' ? 'text-right' : ''
-                    }`}
-                  >
-                    {c.render(row)}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {pages.pageItems.map((row) => {
+              const open = openIds.includes(row.id);
+              const panelId = `dosyalar-${row.id}`;
+              const urlOf = (f) => fileUrl(row, f);
+              return (
+                <Fragment key={row.id}>
+                  <tr className='transition-colors hover:bg-gray-50/70'>
+                    {columns.map((c) => (
+                      <td
+                        key={c.key}
+                        className={`whitespace-nowrap py-4 text-sm text-gray-600 ${
+                          c.align === 'right' ? 'text-right' : ''
+                        }`}
+                      >
+                        {c.fileUrl ? (
+                          <FilesCell
+                            files={row.dosyalar}
+                            urlOf={urlOf}
+                            collapse={c.collapse}
+                            open={open}
+                            onToggle={() => toggleFiles(row.id)}
+                            panelId={panelId}
+                          />
+                        ) : (
+                          c.render(row)
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                  {open && (
+                    <tr id={panelId} className='bg-gray-50/70'>
+                      <td colSpan={columns.length} className='!p-0'>
+                        <FilesPanel files={row.dosyalar} urlOf={urlOf} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -376,12 +446,12 @@ export default function HesapDurumu() {
         </div>
       ) : (
         <>
-          <div className='mb-4 flex w-full max-w-3xl flex-wrap gap-1 rounded-xl bg-gray-100/80 p-1'>
+          <div className='mb-4 flex w-full flex-wrap gap-1 rounded-xl bg-gray-100/80 p-1 sm:w-fit'>
             {tabs.map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => setSearchParams({ sekme: tab.key }, { replace: true })}
-                className={`flex min-w-[130px] flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-all duration-200 active:scale-95 sm:text-sm ${
+                className={`flex min-w-[130px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-xs font-medium transition-all duration-200 active:scale-95 sm:flex-none sm:text-sm ${
                   active.key === tab.key
                     ? 'bg-white text-gray-800 shadow-sm'
                     : 'text-gray-500 hover:bg-gray-200/50 hover:text-gray-700'

@@ -159,23 +159,36 @@ async function getErpJson(ctx, path) {
   return body;
 }
 
-// Sayfalı ERP listesinin ({ total, limit, offset, data }) bütün kayıtları. İlk istek parametresizdir;
-// `total` daha fazlasını gösteriyorsa kalanlar limit/offset ile alınır. Servis offset'i yok sayıp aynı
-// kayıtları dönerse durulur ve eksik kalan sayı loga yazılır.
+// Sayfalı ERP listesini ({ total, limit, offset, data }) bütün kayıtlarıyla, aynı yanıt biçiminde döner.
+// İlk istek parametresizdir. Yalnızca ilk sayfa doluysa ve `total` daha fazlasını gösteriyorsa kalanlar
+// limit/offset ile alınır; sayfalı olmayan serviste ek istek yapılmaz. Servis offset'i yok sayıp aynı
+// kayıtları dönerse durulur ve eksik sayı loga yazılır.
+// Takip servislerinde (borç, teminat, DBS) kullanılmaz: onlarda yalnızca en son liste geçerlidir.
 const MAX_LIST_PAGES = 20;
+const recordKey = (k) => k.id ?? k.duyuru_no ?? JSON.stringify(k);
+
 async function getErpList(ctx, path) {
   const first = await getErpJson(ctx, path);
-  const records = new Map((first.data || []).map((k) => [k.id, k]));
+  const data = [...(first.data || [])];
   const total = Number(first.total) || 0;
-  const limit = Number(first.limit) || records.size;
-  for (let page = 1; records.size && records.size < total && page < MAX_LIST_PAGES; page++) {
-    const before = records.size;
-    const next = await getErpJson(ctx, `${path}?limit=${limit}&offset=${page * limit}`);
-    for (const k of next.data || []) records.set(k.id, k);
-    if (records.size === before) break;
+  const limit = Number(first.limit) || data.length;
+  if (!total && data.length && data.length % 50 === 0) {
+    ctx.log(`${path}: tam ${data.length} kayıt geldi, total yok; liste kesilmiş olabilir`);
   }
-  if (records.size < total) ctx.log(`${path}: ${total} kaydın ${records.size} tanesi alınabildi`);
-  return [...records.values()];
+  if (!data.length || data.length < limit || data.length >= total) return first;
+
+  const seen = new Set(data.map(recordKey));
+  let offset = data.length;
+  for (let page = 1; data.length < total && page < MAX_LIST_PAGES; page++) {
+    const next = (await getErpJson(ctx, `${path}?limit=${limit}&offset=${offset}`)).data || [];
+    const fresh = next.filter((k) => !seen.has(recordKey(k)));
+    if (!fresh.length) break;
+    for (const k of fresh) seen.add(recordKey(k));
+    data.push(...fresh);
+    offset += next.length;
+  }
+  if (data.length < total) ctx.log(`${path}: ${total} kaydın ${data.length} tanesi alınabildi`);
+  return { ...first, data };
 }
 
 // ---- Uyarılar ve işgaliye ----
@@ -350,14 +363,14 @@ const DUYURU = {
 
 async function loadDashboard(ctx, firm) {
   const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  return mapAnnouncements(firmaId ? await getErpJson(ctx, DUYURU.list(firmaId)) : {});
+  return mapAnnouncements(firmaId ? await getErpList(ctx, DUYURU.list(firmaId)) : {});
 }
 
 // Duyuru eki, yalnızca firmanın duyuru listesinde varsa indirilir.
 async function sendAnnouncementFile(ctx, firm, id, res) {
   const firmaId = firmaIdFor(ctx, firm, 'evrak');
   if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  if (!hasAnnouncementFile(await getErpJson(ctx, DUYURU.list(firmaId)), id)) {
+  if (!hasAnnouncementFile(await getErpList(ctx, DUYURU.list(firmaId)), id)) {
     return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
   }
   return pipeErpFile(ctx, DUYURU.file(id, firmaId), res);
@@ -374,14 +387,15 @@ const EVSEL_ATIK = {
 
 async function loadEvselAtik(ctx, firm) {
   const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  return mapEvselAtik(firmaId ? await getErpList(ctx, EVSEL_ATIK.list(firmaId)) : []);
+  return mapEvselAtik(firmaId ? (await getErpList(ctx, EVSEL_ATIK.list(firmaId))).data : []);
 }
 
 // Form veya ek (tur: 'form' | 'dosya'), yalnızca firmanın portalde gösterilen kaydına aitse indirilir.
 async function sendEvselAtikFile(ctx, firm, id, tur, res) {
   const firmaId = firmaIdFor(ctx, firm, 'evrak');
   if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  if (!hasEvselAtikFile(await getErpList(ctx, EVSEL_ATIK.list(firmaId)), id, tur)) {
+  const { data } = await getErpList(ctx, EVSEL_ATIK.list(firmaId));
+  if (!hasEvselAtikFile(data, id, tur)) {
     return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
   }
   return pipeErpFile(ctx, EVSEL_ATIK[tur](id, firmaId), res);
@@ -398,8 +412,8 @@ async function loadApplications(ctx, firm) {
   if (!id) return mapApplications({});
   // Kazı servisi yanıt vermezse evrak listesi yine gösterilir, yalnızca onay bilgisi eksik kalır.
   const [body, kazi] = await Promise.all([
-    getErpJson(ctx, EVRAK.list(id)),
-    getErpJson(ctx, KAZI.list(id)).catch((err) => {
+    getErpList(ctx, EVRAK.list(id)),
+    getErpList(ctx, KAZI.list(id)).catch((err) => {
       ctx.log(`kazı formları alınamadı: ${err.message}`);
       return null;
     }),
@@ -411,7 +425,7 @@ async function loadApplications(ctx, firm) {
 async function sendKaziForm(ctx, firm, evrakId, res) {
   const firmaId = firmaIdFor(ctx, firm, 'evrak');
   if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Form bulunamadı.');
-  const form = kaziFormOf((await getErpJson(ctx, KAZI.list(firmaId))).data, evrakId);
+  const form = kaziFormOf((await getErpList(ctx, KAZI.list(firmaId))).data, evrakId);
   if (!form || !isKaziFormReady(form)) return sendError(res, 404, 'NOT_FOUND', 'Form bulunamadı.');
   return pipeErpFile(ctx, KAZI.file(form.id, firmaId), res);
 }
@@ -420,7 +434,7 @@ async function sendKaziForm(ctx, firm, evrakId, res) {
 async function sendApplicationFile(ctx, firm, evrakId, detayId, res) {
   const firmaId = firmaIdFor(ctx, firm, 'evrak');
   if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  const list = await getErpJson(ctx, EVRAK.list(firmaId));
+  const list = await getErpList(ctx, EVRAK.list(firmaId));
   const evrak = (list.data || []).find((k) => String(k.id) === evrakId);
   if (!evrak || !applicationFiles(evrak).some((f) => f.id === detayId)) {
     return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
@@ -459,14 +473,14 @@ const NOTICES = {
 
 const loadNotices = (map) => async (ctx, firm) => {
   const id = firmaIdFor(ctx, firm, 'kep');
-  return map(id ? await getErpJson(ctx, NOTICES.list(id)) : {});
+  return map(id ? await getErpList(ctx, NOTICES.list(id)) : {});
 };
 
 // Ek, yalnızca oturumdaki firmanın gönderilmiş bir kaydına aitse indirilir.
 async function sendNoticeFile(ctx, firm, id, index, res) {
   const firmaId = firmaIdFor(ctx, firm, 'kep');
   if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  const list = await getErpJson(ctx, NOTICES.list(firmaId));
+  const list = await getErpList(ctx, NOTICES.list(firmaId));
   if (!hasNoticeFile(list, id, index)) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
   return pipeErpFile(ctx, NOTICES.file(id, index, firmaId), res);
 }
@@ -484,7 +498,7 @@ function evrakFilePath(indirUrl) {
 
 async function loadIsgaliye(ctx, firm) {
   const id = firmaIdFor(ctx, firm, 'isg');
-  const list = id ? (await getErpJson(ctx, ALERT_SOURCES.isg.list(id))).data || [] : [];
+  const list = id ? (await getErpList(ctx, ALERT_SOURCES.isg.list(id))).data || [] : [];
   return { data: list.map(mapIsgaliye) };
 }
 
@@ -519,7 +533,7 @@ const loadAlerts = async (ctx, firm) => mapAlerts(await loadTakip(ctx, firm));
 async function loadKep(ctx, firm) {
   const id = firmaIdFor(ctx, firm, 'kep');
   const [notices, takip] = await Promise.all([
-    id ? getErpJson(ctx, NOTICES.list(id)) : {},
+    id ? getErpList(ctx, NOTICES.list(id)) : {},
     loadTakip(ctx, firm),
   ]);
   return mapKep(notices, takip);
@@ -533,7 +547,9 @@ async function sendAlertFile(ctx, firm, fileId, res) {
   const src = ALERT_SOURCES[source];
   const firmaId = firmaIdFor(ctx, firm, source);
   if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  const list = await getErpJson(ctx, src.list(firmaId));
+  // İşgaliye listesi ekranda da bütün sayfalarıyla okunur; takip servislerinde tek istek yapılır.
+  const getList = source === 'isg' ? getErpList : getErpJson;
+  const list = await getList(ctx, src.list(firmaId));
   const kayit = (list.data || []).find((k) => String(k.id) === kayitId);
   const exists = kayit?.dosyalar?.some(
     (d) => String(d[ALERT_FILE_KEYS[source]]) === n && !d.bulunamadi

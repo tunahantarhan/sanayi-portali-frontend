@@ -29,10 +29,22 @@ export const ALERT_FILE_KEYS = { isg: 'index', et: 'slot', borc: 'slot', dbs: 's
 
 export const alertFileIdPattern = /^(isg|et|borc|dbs)-(\d+)-(\d+)$/;
 
+// Takip yazılarının adı ERP'de çoğu zaman rastgele bir koddur (ör. 8f59c432….pdf, 30 Kasım);
+// o durumda evrak takibindeki gibi sıradan ad verilir: "EK-1.pdf".
+const CODE_NAME = /^[0-9a-f]{16,}(\.\w+)?$/i;
+const alertFileName = (adi, i) => {
+  if (adi && !CODE_NAME.test(adi)) return adi;
+  const ext = /\.(\w+)$/.exec(adi || '')?.[1];
+  return `EK-${i + 1}${ext ? `.${ext.toLowerCase()}` : ''}`;
+};
+
 const toFiles = (source, kayit) =>
   (kayit.dosyalar || [])
     .filter((d) => !d.bulunamadi)
-    .map((d) => ({ id: `${source}-${kayit.id}-${d[ALERT_FILE_KEYS[source]]}`, ad: d.adi }));
+    .map((d, i) => ({
+      id: `${source}-${kayit.id}-${d[ALERT_FILE_KEYS[source]]}`,
+      ad: alertFileName(d.adi, i),
+    }));
 
 // ---- Başvuru türleri ----
 

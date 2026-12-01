@@ -169,10 +169,10 @@ const ALERT_SOURCES = {
     list: (firmaId) => `/api/v1/eksik-teminat/${firmaId}`,
     file: (id, n) => `/api/v1/eksik-teminat-dosya/${id}/${n}`,
   },
-  // Geçmiş borçta tek dosya var, dosya yalnızca kayıt id'siyle alınır (Saed Bey, 31 Ekim).
+  // Dosya adresi servisin verdiği indir_url ile aynıdır (30 Kasım: ?slot= eklendi).
   borc: {
     list: (firmaId) => `/api/v1/gecmis-borc/${firmaId}`,
-    file: (id) => `/api/v1/gecmis-borc-dosya/${id}`,
+    file: (id, n) => `/api/v1/gecmis-borc-dosya/${id}?slot=${n}`,
   },
   dbs: {
     list: (firmaId) => `/api/v1/eksik-dbs/${firmaId}`,
@@ -322,13 +322,27 @@ const firmaIdFor = (ctx, firm, source) => ctx.testFirms[source] || firm?.firmaId
 
 const hasAlertFirm = (ctx, firm) => Boolean(firm?.firmaId || Object.keys(ctx.testFirms).length);
 
-async function loadAlerts(ctx, firm) {
+// Firmanın borç, teminat ve DBS takip kayıtları (uyarılar ve KEP yazıları bunlardan üretilir).
+async function loadTakip(ctx, firm) {
   const listOf = async (source) => {
     const id = firmaIdFor(ctx, firm, source);
     return id ? (await getErpJson(ctx, ALERT_SOURCES[source].list(id))).data || [] : [];
   };
   const [borc, et, dbs] = await Promise.all([listOf('borc'), listOf('et'), listOf('dbs')]);
-  return mapAlerts({ borc, et, dbs });
+  return { borc, et, dbs };
+}
+
+const loadAlerts = async (ctx, firm) => mapAlerts(await loadTakip(ctx, firm));
+
+// KEP yazıları iki yerden gelir: kep-sms-email ve takip servisleri. Biri yanıt vermezse hata
+// gösterilir; eksik listeyle "KEP yazısı yok" denmez.
+async function loadKep(ctx, firm) {
+  const id = firmaIdFor(ctx, firm, 'kep');
+  const [notices, takip] = await Promise.all([
+    id ? getErpJson(ctx, NOTICES.list(id)) : {},
+    loadTakip(ctx, firm),
+  ]);
+  return mapKep(notices, takip);
 }
 
 // Dosya, yalnızca oturumdaki firmanın kaydına aitse indirilir (gerçek backend'de de böyle olmalı).
@@ -521,7 +535,7 @@ const dataRoutes = {
   // -> { data: [{ id, konu, gonderen, tarih, ozet, ekler: [{ id, ad }] }] }
   '/api/kep': {
     needsFirmaId: true,
-    load: loadNotices(mapKep),
+    load: loadKep,
   },
 
   // -> { data: [{ id, kanal, hedef, konu, icerik, tarih, durum, ekler: [{ id, ad }] }] }
@@ -834,6 +848,8 @@ export function createErpHandler(
     const evrakFile = /^\/api\/applications\/(\d+)\/files\/(\d+)$/.exec(pathname);
     const kaziForm = /^\/api\/applications\/(\d+)\/kazi-formu$/.exec(pathname);
     const noticeFile = /^\/api\/(?:kep|messages)\/(\d+)\/files\/(\d+)$/.exec(pathname);
+    // Takip yazısının KEP eki, uyarı dosyasıyla aynı dosyadır (borc-<kayıt>-<slot>).
+    const takipKepFile = /^\/api\/kep\/((?:borc|et|dbs)-\d+)\/files\/(\d+)$/.exec(pathname);
     const announcementFile = /^\/api\/dashboard\/duyurular\/(\d+)\/dosya$/.exec(pathname);
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
@@ -842,7 +858,9 @@ export function createErpHandler(
     const kavaletoPdf = invoiceDir && /^\/api\/kavaleto\/([a-f0-9]{20})\/pdf$/.exec(pathname);
     const alertFileId = isgFile
       ? `isg-${isgFile[1]}-${isgFile[2]}`
-      : /^\/api\/alerts\/files\/([^/]+)$/.exec(pathname)?.[1];
+      : takipKepFile
+        ? `${takipKepFile[1]}-${takipKepFile[2]}`
+        : /^\/api\/alerts\/files\/([^/]+)$/.exec(pathname)?.[1];
     if (
       !isAuthPath &&
       !dataRoute &&

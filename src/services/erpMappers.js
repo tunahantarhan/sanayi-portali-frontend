@@ -382,18 +382,45 @@ const noticeFiles = (k) =>
 
 const sentNotices = (erp) => (erp.data || []).filter(isSentNotice);
 
-// -> { data: [{ id, konu, gonderen, tarih, ozet, ekler: [{ id, ad }] }] }
-export const mapKep = (erp) => ({
-  data: sentNotices(erp)
-    .filter((k) => noticeChannel(k) === 'kep')
+// Borç, teminat ve DBS takip yazılarının KEP gönderimi kep-sms-email'de yoktur; takip kaydının
+// kendisinde gelir (30 Kasım): kep: { adresi, tarih, durum, durum_text, not, gonderildi }.
+// Gönderim günlüğü (not) ve adres portale aktarılmaz. ERP yalnızca son takip listesini döner.
+const TAKIP_KEP_KONULARI = {
+  borc: 'Vadesi geçmiş borç yazısı',
+  et: 'Teminat eksikliği yazısı',
+  dbs: 'Teminat eksikliği yazısı',
+};
+
+// Kayıt id'leri servisler arasında çakışabileceği için id kaynakla birlikte verilir ("borc-507");
+// ekin id'si slot'tur, dosya uyarı dosyalarıyla aynı kontrolden geçerek indirilir.
+const takipKep = (source, list) =>
+  (list || [])
+    .filter((k) => Number(k.kep?.gonderildi) === 1)
     .map((k) => ({
-      id: k.id,
-      konu: k.konu || '',
+      id: `${source}-${k.id}`,
+      konu: TAKIP_KEP_KONULARI[source],
       gonderen: null,
-      tarih: noticeDate(k),
-      ozet: noticeText(k) || null,
-      ekler: noticeFiles(k),
-    })),
+      tarih: k.kep.tarih || k.tarih || null,
+      ozet: yaziSayisi(k).trim() || null,
+      ekler: toFiles(source, k).map((f) => ({ ...f, id: f.id.split('-').pop() })),
+    }));
+
+// takip: { borc, et, dbs } kayıt listeleri. En yeni yazı üstte.
+// -> { data: [{ id, konu, gonderen, tarih, ozet, ekler: [{ id, ad }] }] }
+export const mapKep = (erp, takip = {}) => ({
+  data: [
+    ...sentNotices(erp)
+      .filter((k) => noticeChannel(k) === 'kep')
+      .map((k) => ({
+        id: k.id,
+        konu: k.konu || '',
+        gonderen: null,
+        tarih: noticeDate(k),
+        ozet: noticeText(k) || null,
+        ekler: noticeFiles(k),
+      })),
+    ...Object.keys(TAKIP_KEP_KONULARI).flatMap((source) => takipKep(source, takip[source])),
+  ].sort((a, b) => String(b.tarih || '').localeCompare(String(a.tarih || ''))),
 });
 
 // -> { data: [{ id, kanal, hedef, konu, icerik, tarih, durum, ekler }] }

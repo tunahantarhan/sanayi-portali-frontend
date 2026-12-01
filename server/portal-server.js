@@ -63,7 +63,6 @@ function resolveStatic(pathname) {
 function sendFile(req, res, file, status = 200) {
   res.statusCode = status;
   res.setHeader('Content-Type', MIME[extname(file).toLowerCase()]);
-  res.setHeader('X-Content-Type-Options', 'nosniff');
   // assets/ altındaki dosyaların adı her build'de değişir; diğerleri her seferinde kontrol edilir.
   res.setHeader(
     'Cache-Control',
@@ -105,7 +104,17 @@ const erp = createErpHandler(env, {
   logger: { warn: (msg) => log('warn', msg) },
 });
 
+// Bütün yanıtlara eklenir: portal başka bir sitenin içinde (iframe) açılamaz, tarayıcı dosya türünü
+// tahmin etmez, portal adresleri başka sitelere gönderilmez. HSTS, HTTPS açılınca eklenmelidir.
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': "frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'same-origin',
+};
+
 const server = createServer((req, res) => {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
   erp(req, res, () => serveApp(req, res)).catch((err) => {
     log('error', `${req.url}: ${err.message}`);
     if (!res.headersSent) res.statusCode = 500;

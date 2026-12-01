@@ -48,6 +48,8 @@ Start-Website -Name 'SanayiPortali'
 
 Evrak gönderimi ERP'de gerçek kayıt açtığı için yalnızca `ERP_SUBMIT_FIRMS` satırındaki vergi numaralarına açıktır (virgülle ayrılmış, `*` herkese açar). Satır yoksa gönderim kapalıdır ve form "Başvuru gönderimi henüz açılmadı" hatası verir. `portal.env` değişince sitenin yeniden başlatılması gerekir.
 
+HTTPS açıldıktan sonra `portal.env` dosyasına `PORTAL_COOKIE_SECURE=true` eklenir ve site yeniden başlatılır; oturum cookie'si böylece yalnızca HTTPS ile gönderilir. **HTTPS'ten önce eklenmemelidir, `http` adresinden giriş çalışmaz.**
+
 Giriş denemeleri sınırlıdır: bir kod en fazla 5 kez denenebilir, vergi numarası başına 5 dakikada en fazla 10 giriş ve 10 kod denemesi yapılabilir. Başarılı giriş sayaçları sıfırlar. Sınır dolunca `logs` içine "deneme sınırı doldu" yazılır (vergi numarasının yalnızca son 4 hanesi).
 
 Kontrol için sunucuda `http://localhost:8080` açılır. Hata olursa `C:\inetpub\sanayi-portali\logs` içindeki son dosyaya bakılır.

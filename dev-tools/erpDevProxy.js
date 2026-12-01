@@ -109,8 +109,9 @@ const readCookie = (req, name) =>
     .map((c) => c.trim().split('='))
     .find(([k]) => k === name)?.[1];
 
-const setCookie = (sid, maxAgeSec) =>
-  `${COOKIE}=${sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}`;
+// PORTAL_COOKIE_SECURE=true: cookie yalnızca HTTPS ile gönderilir (http üzerinde giriş çalışmaz).
+const setCookie = (ctx, sid, maxAgeSec) =>
+  `${COOKIE}=${sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}${ctx.secureCookie ? '; Secure' : ''}`;
 
 const readBody = (req) =>
   new Promise((resolve) => {
@@ -696,7 +697,7 @@ const authRoutes = {
       res,
       200,
       { kanal: null, hedef: null, gecerlilikSn: otpWaitSec(1) },
-      { 'Set-Cookie': setCookie(sid, PENDING_TTL_MS / 1000) }
+      { 'Set-Cookie': setCookie(ctx, sid, PENDING_TTL_MS / 1000) }
     );
   },
 
@@ -762,7 +763,7 @@ const authRoutes = {
       res,
       200,
       { firma: firmPayload(session) },
-      { 'Set-Cookie': setCookie(s.sid, expiresIn) }
+      { 'Set-Cookie': setCookie(ctx, s.sid, expiresIn) }
     );
   },
 
@@ -776,7 +777,7 @@ const authRoutes = {
     const s = getSession(req);
     if (s) sessions.delete(s.sid);
     res.statusCode = 204;
-    res.setHeader('Set-Cookie', setCookie('', 0));
+    res.setHeader('Set-Cookie', setCookie(ctx, '', 0));
     res.end();
   },
 };
@@ -1111,6 +1112,7 @@ export function createErpHandler(
     env,
     authLive: server || live.includes('auth'),
     dataAuth: (env.ERP_DEV_DATA_AUTH || 'key').trim(),
+    secureCookie: (env.PORTAL_COOKIE_SECURE || '').trim() === 'true',
     // ERP_DEV_SHARE=true: giriş, veri ve dosya uçları ağdaki diğer bilgisayarlara da açılır
     // (geçici deneme paylaşımı). Ham /__erp uçları her durumda yalnızca sunucunun kendisinden açılır.
     share,

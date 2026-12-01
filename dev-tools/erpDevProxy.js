@@ -413,6 +413,7 @@ const codeNotSent = (res, status) =>
       )
     : sendError(res, 502, 'ERP_ERROR', 'Kod gönderilemedi. Lütfen tekrar deneyiniz.');
 const isOk = (status) => status >= 200 && status < 300;
+const WRONG_CREDENTIALS = [401, 422];
 
 const noPending = (res) =>
   sendError(res, 401, 'NO_PENDING_LOGIN', 'Oturum süresi doldu, lütfen tekrar giriş yapınız.');
@@ -425,6 +426,11 @@ const authRoutes = {
       return sendError(res, 401, 'INVALID_CREDENTIALS', 'Vergi numarası veya şifre hatalı.');
     }
     const status = await requestCode(ctx, vergiNo, sifre);
+    // ERP şu an bilgiler yanlış olsa da 200 dönüyor (hesap var/yok sızdırmamak için, 13 Kasım).
+    // Yanlış vergi no/şifrede hata kodu dönmeye başlarsa kullanıcı doğrulama ekranına geçmez.
+    if (WRONG_CREDENTIALS.includes(status)) {
+      return sendError(res, 401, 'INVALID_CREDENTIALS', 'Vergi numarası veya şifre hatalı.');
+    }
     if (!isOk(status)) return codeNotSent(res, status);
     const sid = randomUUID();
     sessions.set(sid, { vergiNo, password: sifre, sendCount: 1, codeSentAt: Date.now() });

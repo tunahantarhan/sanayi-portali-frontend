@@ -14,10 +14,12 @@ const post = (url, body) => http.post(url, body).then((r) => r.data);
 
 // POST /api/auth/login  { vergiNo, sifre } -> { kanal, hedef, gecerlilikSn }
 // gecerlilikSn: kodun geçerliliği ve yeni kod için bekleme; her gönderimde kademeli artar (60/180/300).
+// 429: TOO_MANY_ATTEMPTS (kısa sürede çok fazla deneme; mesaj bekleme süresini yazar).
 export const login = (vergiNo, sifre) =>
   isMockFor('auth') ? mockApi.login({ vergiNo, sifre }) : post('/auth/login', { vergiNo, sifre });
 
 // POST /api/auth/verify  { kod } -> { firma }  (+ oturum cookie'si)
+// 429: OTP_LOCKED (kod çok fazla hatalı girildi, yeni kod gerekir) veya TOO_MANY_ATTEMPTS
 export const verifyCode = (kod) =>
   isMockFor('auth') ? mockApi.verify({ kod }) : post('/auth/verify', { kod });
 

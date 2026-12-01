@@ -48,7 +48,45 @@ const OTP_STEPS_SEC = [60, 180, 300];
 const otpWaitSec = (sendCount) => OTP_STEPS_SEC[Math.min(sendCount - 1, OTP_STEPS_SEC.length - 1)];
 const PENDING_TTL_MS = 15 * 60 * 1000;
 
-// sid -> { vergiNo, password?, sendCount, codeSentAt, token?, firmaId?, firmaIds?, isim?, expiresAt? }
+// Deneme sınırları. Bir kod en fazla 5 kez denenir, sonra yeni kod istenir. Giriş (şifre) ve kod
+// denemeleri vergi numarasına göre de sayılır; yeniden giriş yapmak sayacı sıfırlamaz, başarılı giriş
+// sıfırlar. Vergi numarasını bilen biri firmayı uzun süre kilitleyemesin diye süre kısadır.
+// Sayaçlar bellektedir, sunucu yeniden başlayınca sıfırlanır.
+const MAX_CODE_ATTEMPTS = 5;
+const ATTEMPT_LIMITS = { login: 10, code: 10 };
+const ATTEMPT_WINDOW_MS = 5 * 60 * 1000;
+
+// "<tür>:<vergiNo>" -> { count, until, logged }
+const attempts = new Map();
+
+// Denemeyi sayar. Sınır dolduysa kalan süreyi (sn), dolmadıysa 0 döner. ERP çağrısından önce
+// çağrılır; aynı anda gönderilen istekler de sayılır.
+function takeAttempt(ctx, kind, vergiNo) {
+  const key = `${kind}:${vergiNo}`;
+  const now = Date.now();
+  let entry = attempts.get(key);
+  if (!entry || now >= entry.until) {
+    const created = { count: 0, until: now + ATTEMPT_WINDOW_MS, logged: false };
+    attempts.set(key, created);
+    setTimeout(() => {
+      if (attempts.get(key) === created) attempts.delete(key);
+    }, ATTEMPT_WINDOW_MS).unref();
+    entry = created;
+  }
+  if (entry.count >= ATTEMPT_LIMITS[kind]) {
+    if (!entry.logged) ctx.log(`deneme sınırı doldu (${kind}): vergi no ...${vergiNo.slice(-4)}`);
+    entry.logged = true;
+    return Math.ceil((entry.until - now) / 1000);
+  }
+  entry.count += 1;
+  return 0;
+}
+
+const clearAttempts = (vergiNo) => {
+  for (const kind of Object.keys(ATTEMPT_LIMITS)) attempts.delete(`${kind}:${vergiNo}`);
+};
+
+// sid -> { vergiNo, password?, sendCount, codeSentAt, codeAttempts?, token?, firmaId?, firmaIds?, isim?, expiresAt? }
 // Not: Şifre yalnızca "kodu tekrar gönder" için, doğrulamaya kadar bellekte tutulur (yalnızca dev).
 const sessions = new Map();
 
@@ -614,13 +652,33 @@ const WRONG_CREDENTIALS = [401, 422];
 const noPending = (res) =>
   sendError(res, 401, 'NO_PENDING_LOGIN', 'Oturum süresi doldu, lütfen tekrar giriş yapınız.');
 
+const tooManyAttempts = (res, waitSec) =>
+  sendError(
+    res,
+    429,
+    'TOO_MANY_ATTEMPTS',
+    `Çok fazla deneme yapıldı. Lütfen ${Math.ceil(waitSec / 60)} dakika sonra tekrar deneyiniz.`,
+    { 'Retry-After': String(waitSec) }
+  );
+
+const codeLocked = (res) =>
+  sendError(
+    res,
+    429,
+    'OTP_LOCKED',
+    'Kod çok fazla kez hatalı girildi. Süre dolunca yeni kod isteyiniz.'
+  );
+
 const authRoutes = {
   // { vergiNo, sifre } -> { kanal, hedef, gecerlilikSn }
   async 'POST /api/auth/login'(ctx, req, res) {
-    const { vergiNo, sifre } = await readBody(req);
-    if (!/^\d{10,11}$/.test(vergiNo || '') || !sifre) {
+    const { vergiNo: rawVergiNo, sifre } = await readBody(req);
+    const vergiNo = String(rawVergiNo ?? '');
+    if (!/^\d{10,11}$/.test(vergiNo) || !sifre) {
       return sendError(res, 401, 'INVALID_CREDENTIALS', 'Vergi numarası veya şifre hatalı.');
     }
+    const waitSec = takeAttempt(ctx, 'login', vergiNo);
+    if (waitSec) return tooManyAttempts(res, waitSec);
     const status = await requestCode(ctx, vergiNo, sifre);
     // ERP şu an bilgiler yanlış olsa da 200 dönüyor (hesap var/yok sızdırmamak için, 13 Kasım).
     // Yanlış vergi no/şifrede hata kodu dönmeye başlarsa kullanıcı doğrulama ekranına geçmez.
@@ -652,7 +710,12 @@ const authRoutes = {
     const status = await requestCode(ctx, s.vergiNo, s.password);
     if (!isOk(status)) return codeNotSent(res, status);
     const sendCount = s.sendCount + 1;
-    sessions.set(s.sid, { ...sessions.get(s.sid), sendCount, codeSentAt: Date.now() });
+    sessions.set(s.sid, {
+      ...sessions.get(s.sid),
+      sendCount,
+      codeSentAt: Date.now(),
+      codeAttempts: 0,
+    });
     return sendJson(res, 200, { kanal: null, hedef: null, gecerlilikSn: otpWaitSec(sendCount) });
   },
 
@@ -664,14 +727,26 @@ const authRoutes = {
     if (Date.now() - s.codeSentAt > otpWaitSec(s.sendCount) * 1000) {
       return sendError(res, 401, 'OTP_EXPIRED', 'Kodun süresi doldu. Lütfen yeni kod isteyiniz.');
     }
+    const code = String(kod ?? '');
+    if (!/^\d{6}$/.test(code)) {
+      return sendError(res, 401, 'OTP_INVALID', 'Doğrulama kodu hatalı.');
+    }
+    const pending = sessions.get(s.sid);
+    if ((pending.codeAttempts || 0) >= MAX_CODE_ATTEMPTS) return codeLocked(res);
+    const waitSec = takeAttempt(ctx, 'code', s.vergiNo);
+    if (waitSec) return tooManyAttempts(res, waitSec);
+    pending.codeAttempts = (pending.codeAttempts || 0) + 1;
+
     const { status, body } = await callErp(ctx, '/api/v1/portal-auth/verify-code', {
       method: 'POST',
-      body: { vergi_no: s.vergiNo, code: String(kod || '') },
+      body: { vergi_no: s.vergiNo, code },
     });
     const data = body?.data;
     if (status < 200 || status >= 300 || !data?.token) {
+      if (pending.codeAttempts >= MAX_CODE_ATTEMPTS) return codeLocked(res);
       return sendError(res, 401, 'OTP_INVALID', 'Doğrulama kodu hatalı.');
     }
+    clearAttempts(s.vergiNo);
     // Ahmet Bey: her firmanın tek id'si var. Birden fazla gelirse ilki kullanılır.
     const expiresIn = data.expires_in || 3600;
     const session = {

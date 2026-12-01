@@ -21,26 +21,25 @@ const CHANNELS = {
 // Kanalı tanınmayan kayıt (ERP'de yeni bir gönderim türü) yine listelenir
 const OTHER_CHANNEL = { label: 'Bildirim', icon: Mail, className: 'bg-gray-100 text-gray-600' };
 
-function Attachments({
-  files,
-  urlOf,
-  className = 'flex shrink-0 flex-col items-start gap-1.5 pl-14 sm:items-end sm:pl-0',
-}) {
+// Ekler yan yana düğme olarak dizilir, sığmayan alt satıra geçer. Uzun ad kısaltılır (tamamı title'da).
+function Attachments({ files, urlOf }) {
   if (!files?.length) return null;
   return (
-    <div className={className}>
+    <div className='mt-3'>
       <span className='flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400'>
         <Paperclip className='h-3 w-3' /> Ekler
       </span>
-      {files.map((ek) => (
-        <FileLink
-          key={ek.id}
-          url={urlOf(ek)}
-          label={ek.ad}
-          fileName={ek.ad}
-          className='max-w-[200px] text-xs'
-        />
-      ))}
+      <div className='mt-1.5 flex flex-wrap gap-2'>
+        {files.map((ek) => (
+          <FileLink
+            key={ek.id}
+            url={urlOf(ek)}
+            label={ek.ad}
+            fileName={ek.ad}
+            className='max-w-full rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs hover:border-brand hover:bg-brand/5 sm:max-w-[260px]'
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -56,22 +55,20 @@ function KepList() {
     <>
     <div className='divide-y divide-gray-100'>
       {pages.pageItems.map((kep) => (
-        <article key={kep.id} className='flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between'>
-          <div className='flex min-w-0 gap-4'>
-            <div className='flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10'>
-              <FileText className='h-5 w-5 text-brand' />
-            </div>
-            <div className='min-w-0'>
-              <h3 className='text-sm font-bold text-gray-900'>{kep.konu}</h3>
-              <p className='mt-0.5 text-xs text-gray-500'>
-                {[kep.gonderen, formatDate(kep.tarih)].filter(Boolean).join(' · ')}
-              </p>
-              {kep.ozet && (
-                <p className='mt-2 whitespace-pre-line text-sm text-gray-600'>{kep.ozet}</p>
-              )}
-            </div>
+        <article key={kep.id} className='flex gap-4 p-5'>
+          <div className='flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10'>
+            <FileText className='h-5 w-5 text-brand' />
           </div>
-          <Attachments files={kep.ekler} urlOf={(ek) => fileUrls.kepAttachment(kep.id, ek.id)} />
+          <div className='min-w-0 flex-1'>
+            <h3 className='text-sm font-bold text-gray-900'>{kep.konu}</h3>
+            <p className='mt-0.5 text-xs text-gray-500'>
+              {[kep.gonderen, formatDate(kep.tarih)].filter(Boolean).join(' · ')}
+            </p>
+            {kep.ozet && (
+              <p className='mt-2 whitespace-pre-line text-sm text-gray-600'>{kep.ozet}</p>
+            )}
+            <Attachments files={kep.ekler} urlOf={(ek) => fileUrls.kepAttachment(kep.id, ek.id)} />
+          </div>
         </article>
       ))}
     </div>
@@ -151,7 +148,6 @@ function MessageList() {
                   <Attachments
                     files={m.ekler}
                     urlOf={(ek) => fileUrls.messageAttachment(m.id, ek.id)}
-                    className='mt-3 flex flex-col items-start gap-1.5'
                   />
                 </div>
               </div>

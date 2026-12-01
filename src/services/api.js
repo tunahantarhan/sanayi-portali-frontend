@@ -89,6 +89,13 @@ export const submitApplication = ({ turId, konu, detay, files }) => {
 export const getKavaletoList = () =>
   (isMockFor('kavaleto') ? mockApi.getKavaleto() : get('/kavaleto')).then((r) => r.data);
 
+// ---- Evsel Atık ----
+
+// GET /api/evsel-atik -> { data: [{ id, tarih, atikTuru, tasimaSekli, parsel, adet, form, dosya }] }
+//   Son 12 ayın onaylı kayıtları. form ve dosya true ise fileUrls.evselAtikForm / evselAtikDosya ile iner.
+export const getEvselAtikList = () =>
+  (isMockFor('evselAtik') ? mockApi.getEvselAtik() : get('/evsel-atik')).then((r) => r.data);
+
 // ---- Firmam ----
 
 // GET /api/firm/profile -> { unvan, vergiNo, nace, yetkili, yerler, teminatlar?, kanalIzni? }
@@ -173,6 +180,10 @@ export const fileUrls = {
       ? null
       : buildApiUrl(`/applications/${encodeURIComponent(applicationId)}/kazi-formu`),
   kavaletoPdf: (kavaletoId) => fileUrl('kavaleto', `/kavaleto/${encodeURIComponent(kavaletoId)}/pdf`),
+  evselAtikForm: (kayitId) =>
+    fileUrl('evselAtik', `/evsel-atik/${encodeURIComponent(kayitId)}/form`),
+  evselAtikDosya: (kayitId) =>
+    fileUrl('evselAtik', `/evsel-atik/${encodeURIComponent(kayitId)}/dosya`),
   isgaliyeFile: (kayitId, fileId) =>
     isMockFor('isgaliye')
       ? null

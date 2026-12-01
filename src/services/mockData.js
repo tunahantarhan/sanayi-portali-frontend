@@ -488,6 +488,18 @@ export const mockKavaleto = [
   },
 ];
 
+// Haftalık konteyner alımları (uydurma). Ek dosya çoğu kayıtta yoktur.
+export const mockEvselAtik = [3, 2, 4, 3, 1, 2, 3, 2, 4, 2, 3, 1].map((adet, i) => ({
+  id: 901 - i,
+  tarih: day(-4 - i * 7),
+  atikTuru: 'Evsel Atık',
+  tasimaSekli: 'Konteyner',
+  parsel: 'X-1',
+  adet,
+  form: true,
+  dosya: i === 2,
+}));
+
 export const mockFirmProfile = {
   unvan: mockFirm.unvan,
   vergiNo: mockFirm.vergiNo,

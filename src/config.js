@@ -83,6 +83,13 @@ export const tenantConfig = {
       keywords: ['araç', 'nakliye'],
     },
     {
+      to: '/panel/evsel-atik',
+      label: 'Evsel Atık',
+      icon: 'trash',
+      requires: ['evselAtik'],
+      keywords: ['atık', 'konteyner', 'irsaliye'],
+    },
+    {
       to: '/panel/basvurular',
       label: 'Başvuru & Evrak Takip',
       icon: 'send',

@@ -495,3 +495,33 @@ export const mapAnnouncements = (erp) => ({
 
 export const hasAnnouncementFile = (erp, id) =>
   (erp.data || []).some((d) => String(d.duyuru_no) === String(id) && Number(d.has_dosya) === 1);
+
+// ---- Evsel atık ----
+// ERP: GET /api/v1/evsel-atik-toplama/{firmaId} -> { total, limit, offset, from, to, data } (1 Aralık)
+// Servis varsayılan olarak son 12 ayı döner. Kavaletodaki gibi yalnızca onaylı kayıtlar gösterilir.
+// Notlar, kaydı açan kullanıcı ve atık sahibi bilgisi portale aktarılmaz.
+
+const approvedWaste = (records) => (records || []).filter((k) => Number(k.durum) === 1);
+
+const hasWasteFile = {
+  form: (k) => Boolean(k.form_indir_url),
+  dosya: (k) => Number(k.has_dosya) === 1,
+};
+
+// -> { data: [{ id, tarih, atikTuru, tasimaSekli, parsel, adet, form, dosya }] }
+export const mapEvselAtik = (records) => ({
+  data: approvedWaste(records).map((k) => ({
+    id: k.id,
+    tarih: k.duzen_t || null,
+    atikTuru: k.atik_turu || null,
+    tasimaSekli: k.tasima_sekli || null,
+    parsel: k.parsel || null,
+    adet: num(k.adet),
+    form: hasWasteFile.form(k),
+    dosya: hasWasteFile.dosya(k),
+  })),
+});
+
+// Dosya (tur: 'form' | 'dosya') portalde gösterilen bir kayda mı ait?
+export const hasEvselAtikFile = (records, id, tur) =>
+  approvedWaste(records).some((k) => String(k.id) === String(id) && hasWasteFile[tur](k));

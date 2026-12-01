@@ -22,6 +22,7 @@ import {
   alertFileIdPattern,
   applicationFiles,
   hasAnnouncementFile,
+  hasEvselAtikFile,
   hasNoticeFile,
   isKaziFormReady,
   kaziFormOf,
@@ -29,6 +30,7 @@ import {
   mapAnnouncements,
   mapApplications,
   mapApplicationTypes,
+  mapEvselAtik,
   mapFirmProfile,
   mapIsgaliye,
   mapKep,
@@ -155,6 +157,25 @@ async function getErpJson(ctx, path) {
   const { status, body } = await callErp(ctx, path);
   if (status >= 400) throw new ErpStatusError(path, status);
   return body;
+}
+
+// Sayfalı ERP listesinin ({ total, limit, offset, data }) bütün kayıtları. İlk istek parametresizdir;
+// `total` daha fazlasını gösteriyorsa kalanlar limit/offset ile alınır. Servis offset'i yok sayıp aynı
+// kayıtları dönerse durulur ve eksik kalan sayı loga yazılır.
+const MAX_LIST_PAGES = 20;
+async function getErpList(ctx, path) {
+  const first = await getErpJson(ctx, path);
+  const records = new Map((first.data || []).map((k) => [k.id, k]));
+  const total = Number(first.total) || 0;
+  const limit = Number(first.limit) || records.size;
+  for (let page = 1; records.size && records.size < total && page < MAX_LIST_PAGES; page++) {
+    const before = records.size;
+    const next = await getErpJson(ctx, `${path}?limit=${limit}&offset=${page * limit}`);
+    for (const k of next.data || []) records.set(k.id, k);
+    if (records.size === before) break;
+  }
+  if (records.size < total) ctx.log(`${path}: ${total} kaydın ${records.size} tanesi alınabildi`);
+  return [...records.values()];
 }
 
 // ---- Uyarılar ve işgaliye ----
@@ -340,6 +361,30 @@ async function sendAnnouncementFile(ctx, firm, id, res) {
     return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
   }
   return pipeErpFile(ctx, DUYURU.file(id, firmaId), res);
+}
+
+// Evsel atık toplama kayıtları ve irsaliyeleri (1 Aralık).
+const EVSEL_ATIK = {
+  list: (firmaId) => `/api/v1/evsel-atik-toplama/${firmaId}`,
+  form: (id, firmaId) =>
+    `/api/v1/evsel-atik-toplama-form/${id}?firma_id=${encodeURIComponent(firmaId)}`,
+  dosya: (id, firmaId) =>
+    `/api/v1/evsel-atik-toplama-dosya/${id}?firma_id=${encodeURIComponent(firmaId)}`,
+};
+
+async function loadEvselAtik(ctx, firm) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  return mapEvselAtik(firmaId ? await getErpList(ctx, EVSEL_ATIK.list(firmaId)) : []);
+}
+
+// Form veya ek (tur: 'form' | 'dosya'), yalnızca firmanın portalde gösterilen kaydına aitse indirilir.
+async function sendEvselAtikFile(ctx, firm, id, tur, res) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  if (!hasEvselAtikFile(await getErpList(ctx, EVSEL_ATIK.list(firmaId)), id, tur)) {
+    return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  }
+  return pipeErpFile(ctx, EVSEL_ATIK[tur](id, firmaId), res);
 }
 
 // Kazı formları ilgili evrakın satırında gösterilir (ayrı ekran yok, Ahmet Bey 27 Kasım).
@@ -691,6 +736,12 @@ const dataRoutes = {
     load: loadDashboard,
   },
 
+  // -> { data: [{ id, tarih, atikTuru, tasimaSekli, parsel, adet, form, dosya }] }
+  '/api/evsel-atik': {
+    needsFirmaId: true,
+    load: loadEvselAtik,
+  },
+
   // -> { unvan, vergiNo, nace, yetkili, yerler }
   '/api/firm/profile': {
     needsFirm: true,
@@ -733,6 +784,10 @@ const rawRoutes = {
   duyurular: (firm, ctx, id) => {
     const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
     return firmaId && DUYURU.list(firmaId);
+  },
+  'evsel-atik-toplama': (firm, ctx, id) => {
+    const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
+    return firmaId && EVSEL_ATIK.list(firmaId);
   },
   'kazi-formlari': (firm, ctx, id) => {
     const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
@@ -992,6 +1047,7 @@ export function createErpHandler(
     // Takip yazısının KEP eki, uyarı dosyasıyla aynı dosyadır (borc-<kayıt>-<slot>).
     const takipKepFile = /^\/api\/kep\/((?:borc|et|dbs)-\d+)\/files\/(\d+)$/.exec(pathname);
     const announcementFile = /^\/api\/dashboard\/duyurular\/(\d+)\/dosya$/.exec(pathname);
+    const evselAtikFile = /^\/api\/evsel-atik\/(\d+)\/(form|dosya)$/.exec(pathname);
     const isSubmit = req.method === 'POST' && pathname === '/api/applications';
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
@@ -1012,6 +1068,7 @@ export function createErpHandler(
       !kaziForm &&
       !noticeFile &&
       !announcementFile &&
+      !evselAtikFile &&
       !invoiceList &&
       !invoicePdf &&
       !kavaletoList &&
@@ -1108,6 +1165,10 @@ export function createErpHandler(
       if (announcementFile) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
         return await sendAnnouncementFile(ctx, firm, announcementFile[1], res);
+      }
+      if (evselAtikFile) {
+        if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+        return await sendEvselAtikFile(ctx, firm, evselAtikFile[1], evselAtikFile[2], res);
       }
       if (kaziForm) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');

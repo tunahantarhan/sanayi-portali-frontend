@@ -18,6 +18,7 @@ import {
   CheckCheck,
   ArrowLeft,
   Wallet,
+  Trash2,
 } from 'lucide-react';
 import { tenantConfig } from '../config';
 import { useAuth } from '../auth/AuthContext';
@@ -40,6 +41,7 @@ const MENU_ICONS = {
   building: Building2,
   briefcase: Briefcase,
   wallet: Wallet,
+  trash: Trash2,
 };
 
 // Bildirim servisi bağlanmadan gerçek veriyle çalışan sürümde zil gösterilmez

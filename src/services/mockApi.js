@@ -12,6 +12,7 @@ import {
   mockApplicationTypes,
   mockApplications,
   mockKavaleto,
+  mockEvselAtik,
   mockFirmProfile,
   mockIsgaliye,
   mockNotifications,
@@ -140,6 +141,7 @@ export const mockApi = {
   },
 
   getKavaleto: () => delay({ data: mockKavaleto }),
+  getEvselAtik: () => delay({ data: mockEvselAtik }),
   getFirmProfile: () => delay(mockFirmProfile),
   getIsgaliye: () => delay({ data: mockIsgaliye }),
   getNotifications: () => delay({ data: notifications }),

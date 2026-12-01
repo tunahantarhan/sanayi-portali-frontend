@@ -303,11 +303,12 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* Duyurular */}
+        {/* Duyurular: grafiğin yanındayken onunla aynı boyda, tek başınayken içeriği kadar
+            (az duyuruda altta boşluk kalmaz, çok duyuruda 420px'ten sonra liste kayar) */}
         {SHOW_ANNOUNCEMENTS && (
           <div
-            className={`flex h-[420px] flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm ${
-              SHOW_CONSUMPTION ? '' : 'lg:col-span-3'
+            className={`flex flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm ${
+              SHOW_CONSUMPTION ? 'h-[420px]' : 'max-h-[420px] lg:col-span-3'
             }`}
           >
             <div className='flex items-center justify-between border-b border-gray-100 bg-gray-50/70 p-5'>

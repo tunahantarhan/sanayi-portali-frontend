@@ -9,7 +9,6 @@ import {
   CalendarClock,
   ShieldAlert,
   ArrowRight,
-  AlertTriangle,
   Megaphone,
 } from 'lucide-react';
 import {
@@ -42,6 +41,7 @@ import {
   formatDaysLeft,
   formatMonthShort,
   formatNumber,
+  formatPeriod,
   formatRelative,
 } from '../utils/format';
 
@@ -76,62 +76,141 @@ const ANNOUNCEMENT_STYLES = {
 };
 const announcementStyle = (tur) => ANNOUNCEMENT_STYLES[tur] || ANNOUNCEMENT_STYLES.bilgi;
 
-const CONSUMPTION_CARDS = [
+// Tüketim grafikleri: her tür ayrı grafik, firmanın her tesisatı (suda kalite) ayrı çizgi.
+// Verisi gelmeyen türün grafiği gösterilmez (Ahmet Bey, 2 Aralık).
+const CONSUMPTION_TYPES = [
   {
     key: 'elektrik',
-    label: 'BU AYKİ ELEKTRİK',
-    empty: 'Elektrik aboneliğiniz bulunmamaktadır',
+    label: 'Elektrik',
     icon: Zap,
     iconClass: 'bg-amber-50 text-amber-500 ring-amber-500/20',
     fillClass: 'fill-amber-500/20',
-    emptyClass: 'text-amber-600',
   },
   {
     key: 'su',
-    label: 'BU AYKİ SU',
-    empty: 'Su aboneliğiniz bulunmamaktadır',
+    label: 'Su',
     icon: Droplets,
     iconClass: 'bg-sky-50 text-sky-600 ring-sky-600/20',
     fillClass: 'fill-sky-600/20',
-    emptyClass: 'text-blue-600',
   },
   {
     key: 'dogalgaz',
-    label: 'BU AYKİ DOĞALGAZ',
-    empty: 'Doğalgaz aboneliğiniz bulunmamaktadır',
+    label: 'Doğalgaz',
     icon: Flame,
     iconClass: 'bg-orange-50 text-orange-600 ring-orange-600/20',
     fillClass: 'fill-orange-600/20',
-    emptyClass: 'text-orange-600',
   },
 ];
 
-function ConsumptionCard({ card, value }) {
-  const Icon = card.icon;
-  const hasValue = value?.abonelik && value.miktar !== null && value.miktar !== undefined;
+// Çizgi renkleri sabit sırayla (renk körlüğüne göre denetlenmiş kategorik palet); renk, serinin
+// listedeki sırasına göre değil kimliğine göre verilir (seriler id'ye göre sıralanır).
+const SERIES_COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#6250d6'];
+
+const CONSUMPTION_GRID = {
+  1: 'grid-cols-1',
+  2: 'grid-cols-1 md:grid-cols-2',
+  3: 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3',
+};
+
+// { birim, seriler: [{ id, ad, aylar: [{ ay, miktar }] }] } -> grafik satırları (ay başına bir satır)
+const toChartRows = (seriler) => {
+  const months = [...new Set(seriler.flatMap((s) => s.aylar.map((a) => a.ay)))].sort();
+  return months.map((ay) => {
+    const row = { ay, name: formatMonthShort(ay) };
+    seriler.forEach((s) => {
+      row[s.id] = s.aylar.find((a) => a.ay === ay)?.miktar ?? null;
+    });
+    return row;
+  });
+};
+
+function ConsumptionChart({ type, data }) {
+  const Icon = type.icon;
+  const seriler = [...data.seriler].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const rows = toChartRows(seriler);
+  const last = rows[rows.length - 1];
+  const lastTotal = last ? seriler.reduce((sum, s) => sum + (last[s.id] ?? 0), 0) : null;
+  const unit = (v) => (v === null || v === undefined ? '—' : `${formatNumber(v)} ${data.birim}`);
+
   return (
-    <div className='flex items-center justify-between rounded-2xl border border-gray-100 bg-white p-6 shadow-sm transition-all hover:shadow-md'>
-      <div className='flex-1 pr-3'>
-        <h3 className='text-xs font-semibold tracking-wider text-gray-400'>{card.label}</h3>
-        {hasValue ? (
-          <p className='mt-2 text-3xl font-extrabold tracking-tight text-gray-900'>
-            {formatNumber(value.miktar)}{' '}
-            <span className='font-sans text-sm font-semibold text-gray-400'>{value.birim}</span>
-          </p>
-        ) : (
-          <div className='mt-2'>
-            <span className='text-2xl font-bold text-gray-400'>--</span>
-            <p className={`mt-1 flex items-center gap-1 text-xs font-medium ${card.emptyClass}`}>
-              <AlertTriangle className='h-3 w-3' />{' '}
-              {value?.abonelik ? 'Bu ay için tüketim verisi yok' : card.empty}
+    <div className='flex h-[380px] flex-col rounded-2xl border border-gray-100 bg-white p-6 shadow-sm'>
+      <div className='mb-4 flex items-start justify-between gap-3'>
+        <div>
+          <h3 className='text-xs font-semibold tracking-wider text-gray-400'>
+            {type.label.toLocaleUpperCase('tr')} TÜKETİMİ
+          </h3>
+          {last && (
+            <p className='mt-1 text-2xl font-extrabold tracking-tight text-gray-900'>
+              {formatNumber(lastTotal)}{' '}
+              <span className='text-sm font-semibold text-gray-400'>{data.birim}</span>
             </p>
-          </div>
-        )}
+          )}
+          {last && <p className='text-xs text-gray-400'>{formatPeriod(last.ay)}</p>}
+        </div>
+        <div
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ring-1 ${type.iconClass}`}
+        >
+          <Icon className={`h-5 w-5 ${type.fillClass}`} />
+        </div>
       </div>
-      <div
-        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ring-1 ${card.iconClass}`}
-      >
-        <Icon className={`h-6 w-6 ${card.fillClass}`} />
+
+      <div className='min-h-0 w-full flex-1'>
+        <ResponsiveContainer width='100%' height='100%'>
+          <LineChart data={rows} margin={{ top: 5, right: 10, bottom: 0, left: 0 }}>
+            <CartesianGrid strokeDasharray='3 3' vertical={false} stroke='#f3f4f6' />
+            <XAxis
+              dataKey='name'
+              axisLine={false}
+              tickLine={false}
+              tick={{ fill: '#9ca3af', fontSize: 11 }}
+              interval='preserveStartEnd'
+              minTickGap={16}
+            />
+            <YAxis
+              width={56}
+              axisLine={false}
+              tickLine={false}
+              tick={{ fill: '#9ca3af', fontSize: 11 }}
+              tickFormatter={(v) => formatNumber(v)}
+            />
+            <Tooltip
+              formatter={(v, name) => [unit(v), name]}
+              labelFormatter={(_, payload) => formatPeriod(payload?.[0]?.payload?.ay)}
+              itemStyle={{ color: '#374151' }}
+              contentStyle={{
+                borderRadius: '12px',
+                border: '1px solid #f3f4f6',
+                boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.08)',
+                fontSize: 12,
+              }}
+            />
+            {seriler.length > 1 && (
+              <Legend
+                iconType='circle'
+                wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
+                formatter={(value) => <span className='text-gray-600'>{value}</span>}
+              />
+            )}
+            {seriler.map((s, i) => (
+              <Line
+                key={s.id}
+                type='monotone'
+                dataKey={s.id}
+                name={s.ad}
+                stroke={SERIES_COLORS[i % SERIES_COLORS.length]}
+                strokeWidth={2}
+                dot={{
+                  r: 4,
+                  fill: SERIES_COLORS[i % SERIES_COLORS.length],
+                  strokeWidth: 2,
+                  stroke: '#fff',
+                }}
+                activeDot={{ r: 6 }}
+                connectNulls={false}
+              />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
       </div>
     </div>
   );
@@ -193,12 +272,10 @@ export default function Dashboard() {
     return <ErrorState error={consumption.error} onRetry={consumption.reload} />;
 
   const { duyurular = [] } = dashboard.data;
-  const tuketim = consumption.data;
-  const chartData = (tuketim?.son12Ay || []).map((row) => ({
-    ...row,
-    name: formatMonthShort(row.ay),
-  }));
-  const hasWater = chartData.some((r) => r.su !== null && r.su !== undefined);
+  // Verisi olan tüketim türleri (aboneliği olmayan türün grafiği çıkmaz)
+  const consumptionTypes = CONSUMPTION_TYPES.filter(
+    (t) => consumption.data?.turler?.[t.key]?.seriler?.length
+  );
 
   return (
     <div className='mx-auto max-w-7xl'>
@@ -206,111 +283,19 @@ export default function Dashboard() {
 
       <AlertsPanel alerts={alerts.data} className='mb-8' />
 
-      {SHOW_CONSUMPTION && (
-        <div className='mb-8 grid grid-cols-1 gap-6 md:grid-cols-3'>
-          {CONSUMPTION_CARDS.map((card) => (
-            <ConsumptionCard key={card.key} card={card} value={tuketim?.buAy?.[card.key]} />
+      {consumptionTypes.length > 0 && (
+        <div className={`mb-8 grid gap-6 ${CONSUMPTION_GRID[consumptionTypes.length]}`}>
+          {consumptionTypes.map((type) => (
+            <ConsumptionChart key={type.key} type={type} data={consumption.data.turler[type.key]} />
           ))}
         </div>
       )}
 
-      <div className='grid grid-cols-1 gap-6 lg:grid-cols-3'>
-        {/* 12 Aylık Tüketim Grafiği */}
-        {SHOW_CONSUMPTION && (
-          <div
-            className={`flex h-[420px] flex-col rounded-2xl border border-gray-100 bg-white p-6 shadow-sm ${
-              SHOW_ANNOUNCEMENTS ? 'lg:col-span-2' : 'lg:col-span-3'
-            }`}
-          >
-            <div className='mb-4 flex items-center justify-between'>
-              <h3 className='font-bold text-gray-800'>12 Aylık Tüketim Analizi</h3>
-              <span className='text-xs text-gray-400'>Son 1 Yıllık Trend</span>
-            </div>
-
-            <div className='w-full flex-1'>
-              {chartData.length === 0 ? (
-                <EmptyState text='Tüketim verisi bulunmamaktadır.' className='h-full' />
-              ) : (
-                <ResponsiveContainer width='100%' height='100%'>
-                  <LineChart data={chartData} margin={{ top: 10, right: 20, bottom: 5, left: 0 }}>
-                    <CartesianGrid strokeDasharray='3 3' vertical={false} stroke='#f3f4f6' />
-                    <XAxis
-                      dataKey='name'
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fill: '#9ca3af', fontSize: 12 }}
-                      dy={10}
-                    />
-                    <YAxis
-                      yAxisId='left'
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fill: '#9ca3af', fontSize: 12 }}
-                      tickFormatter={(v) => formatNumber(v)}
-                    />
-                    <YAxis
-                      yAxisId='right'
-                      orientation='right'
-                      axisLine={false}
-                      tickLine={false}
-                      tick={false}
-                    />
-                    <Tooltip
-                      formatter={(v) => (v === null ? '—' : formatNumber(v))}
-                      contentStyle={{
-                        borderRadius: '16px',
-                        border: '1px solid #f3f4f6',
-                        boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.08)',
-                      }}
-                    />
-                    <Legend iconType='circle' wrapperStyle={{ paddingTop: '20px' }} />
-                    <Line
-                      yAxisId='left'
-                      type='monotone'
-                      dataKey='elektrik'
-                      name='Elektrik (kWh)'
-                      stroke='#f59e0b'
-                      strokeWidth={3}
-                      dot={{ r: 4, fill: '#f59e0b', strokeWidth: 2, stroke: '#fff' }}
-                      activeDot={{ r: 6 }}
-                    />
-                    {hasWater && (
-                      <Line
-                        yAxisId='right'
-                        type='monotone'
-                        dataKey='su'
-                        name='Su (m³)'
-                        stroke='#0284c7'
-                        strokeWidth={3}
-                        dot={{ r: 4, fill: '#0284c7', strokeWidth: 2, stroke: '#fff' }}
-                        activeDot={{ r: 6 }}
-                      />
-                    )}
-                    <Line
-                      yAxisId='right'
-                      type='monotone'
-                      dataKey='dogalgaz'
-                      name='Doğalgaz (kWh)'
-                      stroke='#ea580c'
-                      strokeWidth={3}
-                      dot={{ r: 4, fill: '#ea580c', strokeWidth: 2, stroke: '#fff' }}
-                      activeDot={{ r: 6 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Duyurular: grafiğin yanındayken onunla aynı boyda, tek başınayken içeriği kadar
-            (az duyuruda altta boşluk kalmaz, çok duyuruda 420px'ten sonra liste kayar) */}
+      <div className='grid grid-cols-1 gap-6'>
+        {/* Duyurular içeriği kadar uzar (az duyuruda altta boşluk kalmaz, çok duyuruda 420px'ten
+            sonra liste kayar). Tüketim grafikleri üstte ayrı satırdadır. */}
         {SHOW_ANNOUNCEMENTS && (
-          <div
-            className={`flex flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm ${
-              SHOW_CONSUMPTION ? 'h-[420px]' : 'max-h-[420px] lg:col-span-3'
-            }`}
-          >
+          <div className='flex max-h-[420px] flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm'>
             <div className='flex items-center justify-between border-b border-gray-100 bg-gray-50/70 p-5'>
               <h3 className='font-bold text-gray-800'>{ANNOUNCEMENTS.title}</h3>
               <span className='text-[11px] font-medium text-gray-400'>Detay için tıklayın</span>

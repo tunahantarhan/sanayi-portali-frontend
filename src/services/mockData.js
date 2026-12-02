@@ -27,21 +27,54 @@ export const mockFirm = {
   vergiNo: '1234567890',
 };
 
-// Tüketim: bu ay ve son 12 ay (Logo fatura servisinden gelecek; şimdilik örnek)
+// Tüketim: son 12 ay, tür başına tesisat (suda tesisat ve kalite) serileri. Uydurma veri.
+// Doğalgaz aboneliği olmayan firmalarda `dogalgaz` gelmez ve grafiği gösterilmez.
+const monthly = (values) => values.map((miktar, i) => ({ ay: month(11 - i), miktar }));
 export const mockConsumption = {
-  buAy: {
-    elektrik: { miktar: 12450, birim: 'kWh', abonelik: true },
-    su: { miktar: null, birim: 'm³', abonelik: false }, // Su aboneliği olmayan firma senaryosu
-    dogalgaz: { miktar: 980, birim: 'kWh', abonelik: true },
+  turler: {
+    elektrik: {
+      birim: 'kWh',
+      seriler: [
+        {
+          id: 'X-101',
+          ad: 'Tesisat X-101',
+          aylar: monthly([41, 43, 40, 38, 45, 50, 53, 52, 46, 44, 42, 46].map((v) => v * 1000)),
+        },
+        {
+          id: 'X-102',
+          ad: 'Tesisat X-102',
+          aylar: monthly([12, 12, 11, 10, 13, 15, 16, 16, 14, 13, 12, 13].map((v) => v * 1000)),
+        },
+      ],
+    },
+    su: {
+      birim: 'm³',
+      seriler: [
+        {
+          id: 'X-101-1',
+          ad: 'X-101 · 1. Kalite',
+          aylar: monthly([62, 65, 60, 58, 70, 74, 80, 78, 69, 66, 64, 67]),
+        },
+        {
+          id: 'X-101-2',
+          ad: 'X-101 · 2. Kalite',
+          aylar: monthly([1500, 1580, 1490, 1420, 1700, 1810, 1900, 1880, 1690, 1620, 1580, 1660]),
+        },
+      ],
+    },
+    dogalgaz: {
+      birim: 'kWh',
+      seriler: [
+        {
+          id: 'X-101',
+          ad: 'Tesisat X-101',
+          aylar: monthly(
+            [170, 160, 140, 110, 80, 60, 50, 55, 75, 110, 150, 165].map((v) => v * 1000)
+          ),
+        },
+      ],
+    },
   },
-  son12Ay: [11000, 11500, 10800, 10200, 12100, 13500, 14200, 14000, 12450, 11800, 11200, 12450].map(
-    (elektrik, i) => ({
-      ay: month(11 - i),
-      elektrik,
-      su: null,
-      dogalgaz: [1200, 1400, 1100, 800, 600, 400, 350, 380, 520, 760, 900, 980][i],
-    })
-  ),
 };
 
 export const mockDashboard = {

@@ -39,9 +39,10 @@ export const getSession = () => (isMockFor('auth') ? mockApi.me() : get('/auth/m
 export const getDashboardData = () =>
   isMockFor('dashboard') ? mockApi.getDashboard() : get('/dashboard');
 
-// GET /api/consumption -> { buAy: { elektrik, su, dogalgaz }, son12Ay: [{ ay, elektrik, su, dogalgaz }] }
-//   buAy.*: { miktar, birim, abonelik }  (miktar null: bu ay veri yok; abonelik false: abonelik yok)
-// Kaynak: Logo fatura servisi (tüketim, vade ve ödeme bilgisiyle birlikte; 27 Kasım, Ahmet Bey).
+// GET /api/consumption -> { turler: { elektrik?, su?, dogalgaz? } }
+//   her tür: { birim, seriler: [{ id, ad, aylar: [{ ay: 'YYYY-MM', miktar }] }] }  (son 12 ay)
+//   Seri: firmanın bir tesisatı (suda tesisat + kalite). Aboneliği olmayan tür gönderilmez.
+// Kaynak: Logo fatura servisi kalemleri (ELK-001-B, DGT-001 kWh; SU-001/SU-002 m³; 2 Aralık).
 export const getConsumption = () =>
   isMockFor('consumption') ? mockApi.getConsumption() : get('/consumption');
 

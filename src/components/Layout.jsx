@@ -19,6 +19,7 @@ import {
   ArrowLeft,
   Wallet,
   Trash2,
+  Recycle,
 } from 'lucide-react';
 import { tenantConfig } from '../config';
 import { useAuth } from '../auth/AuthContext';
@@ -42,6 +43,7 @@ const MENU_ICONS = {
   briefcase: Briefcase,
   wallet: Wallet,
   trash: Trash2,
+  recycle: Recycle,
 };
 
 // Bildirim servisi bağlanmadan gerçek veriyle çalışan sürümde zil gösterilmez

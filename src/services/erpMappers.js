@@ -525,3 +525,76 @@ export const mapEvselAtik = (records) => ({
 // Dosya (tur: 'form' | 'dosya') portalde gösterilen bir kayda mı ait?
 export const hasEvselAtikFile = (records, id, tur) =>
   approvedWaste(records).some((k) => String(k.id) === String(id) && hasWasteFile[tur](k));
+
+// ---- Katı atık (çöp toplama) ----
+// ERP: GET /api/v1/cop-takipleri/{firmaId} -> { total, limit, offset, from, to, data } (1 Aralık)
+//   Kayıt: id, durum (2 = ONAYLANDI), durum_text, sevk_t, irsaliye_sevk_t, duzenleme_t,
+//   sevk_irsaliye_no, fatura_no, tasima_sekli, atik_cinsi, atik_sahibi_detay ("Parsel: X, Firma: ..."),
+//   kalemler: [{ aciklama, birim (ADET | TON), miktar, fiyat, tutar }], ucret_tl,
+//   dosyalar: [{ slot, slug (tarti_irsaliye...), adi, boyut, mime, bulunamadi, indir_url }]  (2 Aralık)
+// Dosya: GET /api/v1/cop-takipleri-dosya/{id}/{slot}?firma_id=
+// Evsel atıktaki gibi yalnızca onaylı kayıtlar gösterilir; başka durumların anlamı bilinmiyor.
+// Tutar gösterilmez: TON kaleminde `fiyat` zaten miktarla çarpılmış, `tutar` bir kez daha çarpıyor
+// (kalem_toplam_tutar, ucret_tl'den büyük çıkıyor). Firma adı, notlar ve kullanıcı gönderilmez.
+
+export const KATI_ATIK_FIELDS = ['id', 'durum_text', 'sevk_t', 'sevk_irsaliye_no', 'dosyalar'];
+
+export const isApprovedKatiAtik = (k) => statusKey(k.durum_text) === 'onaylandi';
+
+const KATI_ATIK_FILE_NAMES = {
+  tarti_irsaliye: 'Tartı İrsaliyesi',
+  tasima_irsaliye: 'Taşıma İrsaliyesi',
+};
+
+const katiAtikFiles = (k) =>
+  (Array.isArray(k.dosyalar) ? k.dosyalar : [])
+    .filter((d) => d.slot != null && !d.bulunamadi)
+    .map((d, i) => ({
+      id: String(d.slot),
+      ad: KATI_ATIK_FILE_NAMES[d.slug] || alertFileName(d.adi, i),
+    }));
+
+// Tartılan miktar: birimi TON olan kalemlerin toplamı (kayıttaki `miktar` alanı 0 geliyor).
+const katiAtikTon = (k) => {
+  const ton = (Array.isArray(k.kalemler) ? k.kalemler : []).filter(
+    (c) => String(c.birim).toUpperCase() === 'TON' && num(c.miktar) != null
+  );
+  return ton.length ? ton.reduce((sum, c) => sum + num(c.miktar), 0) : null;
+};
+
+// "Parsel: C-12, Firma: ..." -> "C-12"
+const katiAtikParsel = (k) =>
+  /Parsel:\s*([^,]+)/.exec(k.atik_sahibi_detay || '')?.[1].trim() || null;
+
+// "TUZLA DERİ OSB GERİ DÖNÜŞÜM  KATI ATIK ..." -> "Tuzla Deri OSB Geri Dönüşüm Katı Atık ..."
+const wasteKind = (text) =>
+  (text || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase('tr')
+    .replace(/(^|\s)(\p{L})/gu, (_, sp, c) => sp + c.toLocaleUpperCase('tr'))
+    .replace(/\bOsb\b/g, 'OSB') || null;
+
+// -> { data: [{ id, tarih, irsaliyeNo, atikCinsi, tasimaSekli, parsel, miktarTon, faturaNo,
+//      dosyalar: [{ id, ad }] }] }
+export const mapKatiAtik = (records) => ({
+  data: (records || []).filter(isApprovedKatiAtik).map((k) => ({
+    id: k.id,
+    tarih: k.sevk_t || k.irsaliye_sevk_t || k.duzenleme_t || null,
+    irsaliyeNo: k.sevk_irsaliye_no ? String(k.sevk_irsaliye_no) : null,
+    atikCinsi: wasteKind(k.atik_cinsi),
+    tasimaSekli: titleTr(k.tasima_sekli) || null,
+    parsel: katiAtikParsel(k),
+    miktarTon: katiAtikTon(k),
+    faturaNo: k.fatura_no || k.f_fatura_no || null,
+    dosyalar: katiAtikFiles(k),
+  })),
+});
+
+export const hasKatiAtikFile = (records, id, slot) =>
+  (records || []).some(
+    (k) =>
+      isApprovedKatiAtik(k) &&
+      String(k.id) === String(id) &&
+      katiAtikFiles(k).some((f) => f.id === String(slot))
+  );

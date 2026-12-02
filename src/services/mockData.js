@@ -500,6 +500,19 @@ export const mockEvselAtik = [3, 2, 4, 3, 1, 2, 3, 2, 4, 2, 3, 1].map((adet, i) 
   dosya: i === 2,
 }));
 
+// Çöp toplama kayıtları (uydurma).
+export const mockKatiAtik = [1.15, 0.9, 1.4, 0.75, 1.05].map((ton, i) => ({
+  id: 701 - i,
+  tarih: day(-2 - i * 7),
+  irsaliyeNo: String(9100 - i * 13),
+  atikCinsi: 'Örnek Geri Dönüşüm Katı Atık Konteyner Girişi',
+  tasimaSekli: 'Konteyner',
+  parsel: 'X-1',
+  miktarTon: ton,
+  faturaNo: null,
+  dosyalar: i === 4 ? [] : [{ id: '1', ad: 'Tartı İrsaliyesi' }],
+}));
+
 export const mockFirmProfile = {
   unvan: mockFirm.unvan,
   vergiNo: mockFirm.vergiNo,

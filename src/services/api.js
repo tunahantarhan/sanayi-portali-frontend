@@ -98,6 +98,14 @@ export const getKavaletoList = () =>
 export const getEvselAtikList = () =>
   (isMockFor('evselAtik') ? mockApi.getEvselAtik() : get('/evsel-atik')).then((r) => r.data);
 
+// ---- Katı Atık (çöp toplama) ----
+
+// GET /api/kati-atik -> { data: [{ id, tarih, irsaliyeNo, atikCinsi, tasimaSekli, parsel,
+//   miktarTon, faturaNo, dosyalar: [{ id, ad }] }] }
+//   Son 12 ayın onaylı kayıtları; değeri gelmeyen alanın sütunu gizlenir.
+export const getKatiAtikList = () =>
+  (isMockFor('katiAtik') ? mockApi.getKatiAtik() : get('/kati-atik')).then((r) => r.data);
+
 // ---- Firmam ----
 
 // GET /api/firm/profile -> { unvan, vergiNo, nace, yetkili, yerler, teminatlar?, kanalIzni? }
@@ -186,6 +194,11 @@ export const fileUrls = {
     fileUrl('evselAtik', `/evsel-atik/${encodeURIComponent(kayitId)}/form`),
   evselAtikDosya: (kayitId) =>
     fileUrl('evselAtik', `/evsel-atik/${encodeURIComponent(kayitId)}/dosya`),
+  katiAtikFile: (kayitId, fileId) =>
+    fileUrl(
+      'katiAtik',
+      `/kati-atik/${encodeURIComponent(kayitId)}/files/${encodeURIComponent(fileId)}`
+    ),
   isgaliyeFile: (kayitId, fileId) =>
     isMockFor('isgaliye')
       ? null

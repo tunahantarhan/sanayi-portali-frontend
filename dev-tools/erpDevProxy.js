@@ -23,8 +23,11 @@ import {
   applicationFiles,
   hasAnnouncementFile,
   hasEvselAtikFile,
+  hasKatiAtikFile,
+  isApprovedKatiAtik,
   hasNoticeFile,
   isKaziFormReady,
+  KATI_ATIK_FIELDS,
   kaziFormOf,
   mapAlerts,
   mapAnnouncements,
@@ -33,6 +36,7 @@ import {
   mapEvselAtik,
   mapFirmProfile,
   mapIsgaliye,
+  mapKatiAtik,
   mapKep,
   mapMessages,
   withKaziForms,
@@ -440,6 +444,44 @@ async function sendEvselAtikFile(ctx, firm, id, tur, res) {
   return pipeErpFile(ctx, EVSEL_ATIK[tur](id, firmaId), res);
 }
 
+// Katı atık (çöp toplama) kayıtları (1 Aralık; alanlar 2 Aralık'ta görüldü, bkz. erpMappers.js).
+const KATI_ATIK = {
+  list: (firmaId) => `/api/v1/cop-takipleri/${firmaId}`,
+  file: (id, slot, firmaId) =>
+    `/api/v1/cop-takipleri-dosya/${id}/${slot}?firma_id=${encodeURIComponent(firmaId)}`,
+};
+
+async function loadKatiAtik(ctx, firm) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  const records = firmaId ? (await getErpList(ctx, KATI_ATIK.list(firmaId))).data || [] : [];
+  // Servis değişirse fark edilsin diye: yalnızca alan adları ve durum metinleri yazılır.
+  const [first] = records;
+  const missing = first ? KATI_ATIK_FIELDS.filter((f) => !(f in first)) : [];
+  if (missing.length) {
+    ctx.log(
+      `cop-takipleri: beklenen alanlar yok: ${missing.join(', ')} | gelen alanlar: ${Object.keys(first).join(', ')}`
+    );
+  }
+  const hidden = records.filter((k) => !isApprovedKatiAtik(k));
+  if (hidden.length) {
+    const counts = {};
+    for (const k of hidden) counts[k.durum_text] = (counts[k.durum_text] || 0) + 1;
+    ctx.log(`cop-takipleri: onaysız kayıtlar gösterilmedi: ${JSON.stringify(counts)}`);
+  }
+  return mapKatiAtik(records);
+}
+
+// Dosya, yalnızca oturumdaki firmanın kaydına aitse indirilir.
+async function sendKatiAtikFile(ctx, firm, id, slot, res) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  const { data } = await getErpList(ctx, KATI_ATIK.list(firmaId));
+  if (!hasKatiAtikFile(data, id, slot)) {
+    return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  }
+  return pipeErpFile(ctx, KATI_ATIK.file(id, slot, firmaId), res);
+}
+
 // Kazı formları ilgili evrakın satırında gösterilir (ayrı ekran yok, Ahmet Bey 27 Kasım).
 const KAZI = {
   list: (firmaId) => `/api/v1/kazi-formlari/${firmaId}`,
@@ -834,6 +876,12 @@ const dataRoutes = {
     load: loadEvselAtik,
   },
 
+  // -> { data: [{ id, tarih, atikTuru, tasimaSekli, parsel, adet, durumText, dosyalar: [{ id, ad }] }] }
+  '/api/kati-atik': {
+    needsFirmaId: true,
+    load: loadKatiAtik,
+  },
+
   // -> { unvan, vergiNo, nace, yetkili, yerler }
   '/api/firm/profile': {
     needsFirm: true,
@@ -880,6 +928,10 @@ const rawRoutes = {
   'evsel-atik-toplama': (firm, ctx, id) => {
     const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
     return firmaId && EVSEL_ATIK.list(firmaId);
+  },
+  'cop-takipleri': (firm, ctx, id) => {
+    const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
+    return firmaId && KATI_ATIK.list(firmaId);
   },
   'kazi-formlari': (firm, ctx, id) => {
     const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
@@ -1141,6 +1193,7 @@ export function createErpHandler(
     const takipKepFile = /^\/api\/kep\/((?:borc|et|dbs)-\d+)\/files\/(\d+)$/.exec(pathname);
     const announcementFile = /^\/api\/dashboard\/duyurular\/(\d+)\/dosya$/.exec(pathname);
     const evselAtikFile = /^\/api\/evsel-atik\/(\d+)\/(form|dosya)$/.exec(pathname);
+    const katiAtikFile = /^\/api\/kati-atik\/(\d+)\/files\/([\w-]+)$/.exec(pathname);
     const isSubmit = req.method === 'POST' && pathname === '/api/applications';
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
@@ -1162,6 +1215,7 @@ export function createErpHandler(
       !noticeFile &&
       !announcementFile &&
       !evselAtikFile &&
+      !katiAtikFile &&
       !invoiceList &&
       !invoicePdf &&
       !kavaletoList &&
@@ -1262,6 +1316,10 @@ export function createErpHandler(
       if (evselAtikFile) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
         return await sendEvselAtikFile(ctx, firm, evselAtikFile[1], evselAtikFile[2], res);
+      }
+      if (katiAtikFile) {
+        if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+        return await sendKatiAtikFile(ctx, firm, katiAtikFile[1], katiAtikFile[2], res);
       }
       if (kaziForm) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');

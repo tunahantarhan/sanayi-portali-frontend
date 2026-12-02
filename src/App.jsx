@@ -17,6 +17,7 @@ const HesapDurumu = lazy(() => import('./pages/HesapDurumu'));
 const Basvurular = lazy(() => import('./pages/Basvurular'));
 const Kavaleto = lazy(() => import('./pages/Kavaleto'));
 const EvselAtik = lazy(() => import('./pages/EvselAtik'));
+const KatiAtik = lazy(() => import('./pages/KatiAtik'));
 const Firmam = lazy(() => import('./pages/Firmam'));
 const Bilgilendirmeler = lazy(() => import('./pages/Bilgilendirmeler'));
 
@@ -41,6 +42,7 @@ function App() {
             <Route path='basvurular' element={<Basvurular />} />
             <Route path='kavaleto' element={<Kavaleto />} />
             <Route path='evsel-atik' element={<EvselAtik />} />
+            <Route path='kati-atik' element={<KatiAtik />} />
             <Route path='bilgilendirmeler' element={<Bilgilendirmeler />} />
             <Route path='firmam' element={<Firmam />} />
           </Route>

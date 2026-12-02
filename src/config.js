@@ -90,6 +90,13 @@ export const tenantConfig = {
       keywords: ['atık', 'konteyner', 'irsaliye'],
     },
     {
+      to: '/panel/kati-atik',
+      label: 'Katı Atık',
+      icon: 'recycle',
+      requires: ['katiAtik'],
+      keywords: ['atık', 'çöp', 'çöp toplama'],
+    },
+    {
       to: '/panel/basvurular',
       label: 'Başvuru & Evrak Takip',
       icon: 'send',

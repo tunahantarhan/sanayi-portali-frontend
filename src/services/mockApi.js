@@ -50,11 +50,12 @@ const storage = {
 let pendingLogin = null; // { vergiNo, sendCount }
 let lastCodeSentAt = 0;
 
-// Kademeli süre: 1. gönderim 60 sn, 2. 180 sn, sonrakiler 300 sn (config.otpStepsSec)
+// Kodun geçerliliği ve yeni kod beklemesi kademeli: ilk kod 180 sn, sonrakiler 300 sn (config.otpStepsSec).
 const otpSec = () => {
   const steps = tenantConfig.otpStepsSec;
   return steps[Math.min((pendingLogin?.sendCount || 1) - 1, steps.length - 1)];
 };
+const otpTimes = () => ({ gecerlilikSn: otpSec(), yeniKodSn: otpSec() });
 
 let applications = structuredClone(mockApplications);
 let notifications = structuredClone(mockNotifications);
@@ -67,7 +68,7 @@ export const mockApi = {
     }
     pendingLogin = { vergiNo, sendCount: 1 };
     lastCodeSentAt = Date.now();
-    return delay({ kanal: 'sms', hedef: '+90 5** *** ** 12', gecerlilikSn: otpSec() }, 600);
+    return delay({ kanal: 'sms', hedef: '+90 5** *** ** 12', ...otpTimes() }, 600);
   },
 
   async verify({ kod }) {
@@ -95,7 +96,7 @@ export const mockApi = {
     }
     pendingLogin = { ...pendingLogin, sendCount: pendingLogin.sendCount + 1 };
     lastCodeSentAt = Date.now();
-    return delay({ kanal: 'sms', hedef: '+90 5** *** ** 12', gecerlilikSn: otpSec() }, 500);
+    return delay({ kanal: 'sms', hedef: '+90 5** *** ** 12', ...otpTimes() }, 500);
   },
 
   async logout() {

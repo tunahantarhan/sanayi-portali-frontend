@@ -46,10 +46,11 @@ import { loadInvoices, loadKavaleto, sendInvoicePdf, sendKavaletoPdf } from './i
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const COOKIE = 'portal_dev_sid';
 
-// Yeniden kod isteme beklemesi kademeli: 1 dk, 3 dk, 5 dk (Ahmet Bey, 16 Kasım).
-// Arayüzdeki geri sayım ve kodun geçerliliği de bu süreyi izler.
-const OTP_STEPS_SEC = [60, 180, 300];
-const otpWaitSec = (sendCount) => OTP_STEPS_SEC[Math.min(sendCount - 1, OTP_STEPS_SEC.length - 1)];
+// Doğrulama kodu kademeli süreyle geçerlidir: ilk kod 3 dk, yeniden istenen her kod 5 dk
+// (kullanıcı, 2 Aralık; ERP e-postasındaki süre de buna göre yazılmalı). Yeni kod ancak geçerli
+// kodun süresi dolunca istenebilir. Önceki kural: bekleme 1/3/5 dk, kod 5 dk.
+const OTP_STEPS_SEC = [180, 300];
+const otpSec = (sendCount) => OTP_STEPS_SEC[Math.min(sendCount - 1, OTP_STEPS_SEC.length - 1)];
 const PENDING_TTL_MS = 15 * 60 * 1000;
 
 // Deneme sınırları. Bir kod en fazla 5 kez denenir, sonra yeni kod istenir. Giriş (şifre) ve kod
@@ -713,7 +714,7 @@ const codeLocked = (res) =>
   );
 
 const authRoutes = {
-  // { vergiNo, sifre } -> { kanal, hedef, gecerlilikSn }
+  // { vergiNo, sifre } -> { kanal, hedef, gecerlilikSn, yeniKodSn }
   async 'POST /api/auth/login'(ctx, req, res) {
     const { vergiNo: rawVergiNo, sifre } = await readBody(req);
     const vergiNo = String(rawVergiNo ?? '');
@@ -738,16 +739,16 @@ const authRoutes = {
     return sendJson(
       res,
       200,
-      { kanal: null, hedef: null, gecerlilikSn: otpWaitSec(1) },
+      { kanal: null, hedef: null, gecerlilikSn: otpSec(1), yeniKodSn: otpSec(1) },
       { 'Set-Cookie': setCookie(ctx, sid, PENDING_TTL_MS / 1000) }
     );
   },
 
-  // -> { kanal, hedef, gecerlilikSn } | 429 süre dolmadıysa
+  // -> { kanal, hedef, gecerlilikSn, yeniKodSn } | 429 süre dolmadıysa
   async 'POST /api/auth/resend'(ctx, req, res) {
     const s = getSession(req);
     if (!s || s.token || !s.password) return noPending(res);
-    if (Date.now() - s.codeSentAt < otpWaitSec(s.sendCount) * 1000) {
+    if (Date.now() - s.codeSentAt < otpSec(s.sendCount) * 1000) {
       return sendError(res, 429, 'OTP_TOO_EARLY', 'Yeni kod için süre dolmadı.');
     }
     const status = await requestCode(ctx, s.vergiNo, s.password);
@@ -759,7 +760,12 @@ const authRoutes = {
       codeSentAt: Date.now(),
       codeAttempts: 0,
     });
-    return sendJson(res, 200, { kanal: null, hedef: null, gecerlilikSn: otpWaitSec(sendCount) });
+    return sendJson(res, 200, {
+      kanal: null,
+      hedef: null,
+      gecerlilikSn: otpSec(sendCount),
+      yeniKodSn: otpSec(sendCount),
+    });
   },
 
   // { kod } -> { firma }
@@ -767,7 +773,7 @@ const authRoutes = {
     const { kod } = await readBody(req);
     const s = getSession(req);
     if (!s || s.token) return noPending(res);
-    if (Date.now() - s.codeSentAt > otpWaitSec(s.sendCount) * 1000) {
+    if (Date.now() - s.codeSentAt > otpSec(s.sendCount) * 1000) {
       return sendError(res, 401, 'OTP_EXPIRED', 'Kodun süresi doldu. Lütfen yeni kod isteyiniz.');
     }
     const code = String(kod ?? '');

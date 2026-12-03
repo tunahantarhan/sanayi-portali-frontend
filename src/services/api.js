@@ -12,8 +12,9 @@ const post = (url, body) => http.post(url, body).then((r) => r.data);
 
 // ---- Giriş ----
 
-// POST /api/auth/login  { vergiNo, sifre } -> { kanal, hedef, gecerlilikSn }
-// gecerlilikSn: kodun geçerliliği ve yeni kod için bekleme; her gönderimde kademeli artar (60/180/300).
+// POST /api/auth/login  { vergiNo, sifre } -> { kanal, hedef, gecerlilikSn, yeniKodSn }
+// gecerlilikSn: kodun geçerliliği, yeniKodSn: yeni kod istemek için bekleme. Şu an ikisi aynı ve
+// kademeli: ilk kod 180 sn, yeniden istenen her kod 300 sn.
 // 429: TOO_MANY_ATTEMPTS (kısa sürede çok fazla deneme; mesaj bekleme süresini yazar).
 export const login = (vergiNo, sifre) =>
   isMockFor('auth') ? mockApi.login({ vergiNo, sifre }) : post('/auth/login', { vergiNo, sifre });
@@ -23,7 +24,7 @@ export const login = (vergiNo, sifre) =>
 export const verifyCode = (kod) =>
   isMockFor('auth') ? mockApi.verify({ kod }) : post('/auth/verify', { kod });
 
-// POST /api/auth/resend -> { kanal, hedef, gecerlilikSn }
+// POST /api/auth/resend -> { kanal, hedef, gecerlilikSn, yeniKodSn }
 export const resendCode = () => (isMockFor('auth') ? mockApi.resend() : post('/auth/resend'));
 
 // POST /api/auth/logout -> 204

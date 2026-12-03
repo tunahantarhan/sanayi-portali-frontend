@@ -36,29 +36,38 @@ export default function Login() {
   const [taxNumber, setTaxNumber] = useState('');
   const [password, setPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
-  const [delivery, setDelivery] = useState(null); // { kanal, hedef, gecerlilikSn }
+  const [delivery, setDelivery] = useState(null); // { kanal, hedef, gecerlilikSn, yeniKodSn }
+  // Kodun geçerliliği ile yeni kod istemek için bekleme ayrı sayılır (şu an ikisi aynı süre).
   const [expiresAt, setExpiresAt] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(0);
+  const [resendAt, setResendAt] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [showForgot, setShowForgot] = useState(false);
 
-  // Kalan süre, kodun gönderildiği andan hesaplanır (sekme arka plandayken de doğru kalır)
+  // Süreler kodun gönderildiği andan hesaplanır (sekme arka plandayken de doğru kalır)
   useEffect(() => {
     if (step !== 2) return;
-    const tick = () => setTimeLeft(Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
+    const tick = () => setNow(Date.now());
     const timer = setInterval(tick, 1000);
     tick();
     return () => clearInterval(timer);
-  }, [step, expiresAt]);
+  }, [step]);
+  const secondsUntil = (time) => Math.max(0, Math.ceil((time - now) / 1000));
+  const timeLeft = secondsUntil(expiresAt);
+  const resendIn = secondsUntil(resendAt);
 
   if (status === 'authenticated') {
     return <Navigate to={location.state?.from || '/panel'} replace />;
   }
 
   const startCountdown = (info) => {
+    const sentAt = Date.now();
     setDelivery(info);
-    setExpiresAt(Date.now() + (info?.gecerlilikSn || tenantConfig.otpStepsSec[0]) * 1000);
+    setNow(sentAt);
+    const validSec = info?.gecerlilikSn || tenantConfig.otpStepsSec[0];
+    setExpiresAt(sentAt + validSec * 1000);
+    setResendAt(sentAt + (info?.yeniKodSn || validSec) * 1000);
   };
 
   const handleFirstStepSubmit = async (e) => {
@@ -250,7 +259,7 @@ export default function Login() {
               />
 
               <div className='flex items-center justify-between text-sm'>
-                <span className='font-medium text-gray-600'>Kalan Süre:</span>
+                <span className='font-medium text-gray-600'>Kodun geçerlilik süresi:</span>
                 <span className={`font-bold ${timeLeft < 30 ? 'text-red-500' : 'text-brand'}`}>
                   {formatTime(timeLeft)}
                 </span>
@@ -275,11 +284,13 @@ export default function Login() {
                 <button
                   type='button'
                   onClick={handleResend}
-                  disabled={submitting || timeLeft > 0}
+                  disabled={submitting || resendIn > 0}
                   className='inline-flex items-center text-sm font-medium text-gray-500 transition-colors hover:text-brand disabled:opacity-50 disabled:hover:text-gray-500'
                 >
                   <RefreshCw className='mr-2 h-4 w-4' />
-                  Kodu Tekrar Gönder
+                  {resendIn > 0 && resendIn !== timeLeft
+                    ? `Yeni kod: ${formatTime(resendIn)}`
+                    : 'Kodu Tekrar Gönder'}
                 </button>
               </div>
 

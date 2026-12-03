@@ -268,8 +268,6 @@ export default function Dashboard() {
   if (dashboard.loading || consumption.loading)
     return <LoadingState text='Panel verileri yükleniyor...' />;
   if (dashboard.error) return <ErrorState error={dashboard.error} onRetry={dashboard.reload} />;
-  if (consumption.error)
-    return <ErrorState error={consumption.error} onRetry={consumption.reload} />;
 
   const { duyurular = [] } = dashboard.data;
   // Verisi olan tüketim türleri (aboneliği olmayan türün grafiği çıkmaz)
@@ -282,6 +280,20 @@ export default function Dashboard() {
       <h1 className='mb-8 text-2xl font-bold text-gray-800'>Ana Sayfa</h1>
 
       <AlertsPanel alerts={alerts.data} className='mb-8' />
+
+      {/* Tüketim alınamazsa ana sayfanın geri kalanı yine açılır */}
+      {consumption.error && (
+        <div className='mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white px-5 py-4 text-sm text-gray-600 shadow-sm'>
+          <span>Tüketim grafikleri şu an yüklenemedi.</span>
+          <button
+            type='button'
+            onClick={consumption.reload}
+            className='rounded-lg px-3 py-1.5 font-semibold text-brand hover:bg-brand/10'
+          >
+            Tekrar dene
+          </button>
+        </div>
+      )}
 
       {consumptionTypes.length > 0 && (
         <div className={`mb-8 grid gap-6 ${CONSUMPTION_GRID[consumptionTypes.length]}`}>

@@ -43,7 +43,8 @@ export const getDashboardData = () =>
 // GET /api/consumption -> { turler: { elektrik?, su?, dogalgaz? } }
 //   her tür: { birim, seriler: [{ id, ad, aylar: [{ ay: 'YYYY-MM', miktar }] }] }  (son 12 ay)
 //   Seri: firmanın bir tesisatı (suda tesisat + kalite). Aboneliği olmayan tür gönderilmez.
-// Kaynak: Logo fatura servisi kalemleri (ELK-001-B, DGT-001 kWh; SU-001/SU-002 m³; 2 Aralık).
+// Kaynak: ERP fatura-rapor servisi (Logo fatura kalemleri, son 2 yıl; Saed Bey 2 Aralık). Sayılan
+//   kalemler: ELK-001-B, DGT-001 (kWh); SU-001, SU-002 (m³). Eşleme: erpMappers.mapConsumption.
 export const getConsumption = () =>
   isMockFor('consumption') ? mockApi.getConsumption() : get('/consumption');
 

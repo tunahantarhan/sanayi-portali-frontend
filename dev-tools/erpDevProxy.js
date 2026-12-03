@@ -29,16 +29,21 @@ import {
   isKaziFormReady,
   KATI_ATIK_FIELDS,
   kaziFormOf,
+  logoInvoices,
   mapAlerts,
   mapAnnouncements,
   mapApplications,
   mapApplicationTypes,
+  mapConsumption,
   mapEvselAtik,
   mapFirmProfile,
   mapIsgaliye,
   mapKatiAtik,
   mapKep,
   mapMessages,
+  mapSanayiciProfile,
+  sanayiciRecords,
+  unmappedConsumptionCodes,
   withKaziForms,
 } from '../src/services/erpMappers.js';
 import { loadInvoices, loadKavaleto, sendInvoicePdf, sendKavaletoPdf } from './invoiceFolder.js';
@@ -483,6 +488,46 @@ async function sendKatiAtikFile(ctx, firm, id, slot, res) {
   return pipeErpFile(ctx, KATI_ATIK.file(id, slot, firmaId), res);
 }
 
+// ---- Tüketim: Logo fatura verisi ERP üzerinden (Saed Bey, 2 Aralık) ----
+// Portal Logo'yu doğrudan çağırmaz, Logo anahtarı portalde yoktur. ERP son 2 yılı verir; eşleme
+// son 12 ayı alır (src/services/erpMappers.js, mapConsumption).
+const FATURA_RAPOR = (firmaId) => `/api/v1/fatura-rapor/${firmaId}`;
+const loggedConsumptionCodes = new Set();
+
+async function loadConsumption(ctx, firm) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return { turler: {} };
+  const body = await getErpJson(ctx, FATURA_RAPOR(firmaId));
+  // Servis biçimi değişirse fark edilsin diye yalnızca alan adları ve hizmet kodları yazılır.
+  const [first] = logoInvoices(body);
+  if (!first && body && typeof body === 'object' && !Array.isArray(body)) {
+    ctx.log(`fatura-rapor: fatura listesi bulunamadı | gelen alanlar: ${Object.keys(body).join(', ')}`);
+  }
+  const yeniKodlar = unmappedConsumptionCodes(body).filter((k) => !loggedConsumptionCodes.has(k));
+  if (yeniKodlar.length) {
+    yeniKodlar.forEach((k) => loggedConsumptionCodes.add(k));
+    ctx.log(`fatura-rapor: tüketime sayılmayan hizmet kodları: ${yeniKodlar.join(', ')}`);
+  }
+  return mapConsumption(body);
+}
+
+// ---- Firma bilgisi ----
+// Yeni servis firma id ile çalışır (Saed Bey, 2 Aralık: detay servisi eski portale ait ve aynı vergi
+// no'lu inaktif firmaları da döndürüyor). Yeni servis yanıt vermezse veya boşsa eski servis kullanılır.
+const SANAYICI = (firmaId) => `/api/v1/sanayici-bilgileri/${firmaId}`;
+const FIRMA_DETAY = (vergiNo) => `/api/v1/sanayici-panel/sanayici/${vergiNo}/detay`;
+
+async function loadFirmProfile(ctx, firm) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (firmaId) {
+    const { status, body } = await callErp(ctx, SANAYICI(firmaId));
+    if (status < 400 && sanayiciRecords(body).length) return mapSanayiciProfile(body, firm.vergiNo);
+    const alanlar = body && typeof body === 'object' ? Object.keys(body).join(', ') : '';
+    ctx.log(`sanayici-bilgileri: ${status}, kayıt yok (alanlar: ${alanlar}); eski detay servisi kullanıldı`);
+  }
+  return mapFirmProfile(await getErpJson(ctx, FIRMA_DETAY(firm.vergiNo)), firm.vergiNo);
+}
+
 // Kazı formları ilgili evrakın satırında gösterilir (ayrı ekran yok, Ahmet Bey 27 Kasım).
 const KAZI = {
   list: (firmaId) => `/api/v1/kazi-formlari/${firmaId}`,
@@ -891,8 +936,13 @@ const dataRoutes = {
   // -> { unvan, vergiNo, nace, yetkili, yerler }
   '/api/firm/profile': {
     needsFirm: true,
-    erpPath: (firm) => `/api/v1/sanayici-panel/sanayici/${firm.vergiNo}/detay`,
-    map: (erp, firm) => mapFirmProfile(erp, firm.vergiNo),
+    load: loadFirmProfile,
+  },
+
+  // -> { turler: { elektrik?, su?, dogalgaz? } }  (her tür: { birim, seriler: [{ id, ad, aylar }] })
+  '/api/consumption': {
+    needsFirmaId: true,
+    load: loadConsumption,
   },
 };
 
@@ -910,9 +960,15 @@ const sourceFileRaw = (source) => (firm, ctx, id, n) =>
 const rawRoutes = {
   'evrak-tipler': () => '/api/v1/evrak-tipler',
   // /__erp/detay/<vergiNo>: başka bir firmanın id'sini bulmak için (ör. evrak denemesi).
-  detay: (firm, ctx, vergiNo) =>
-    (vergiNo || firm?.vergiNo) &&
-    `/api/v1/sanayici-panel/sanayici/${vergiNo || firm.vergiNo}/detay`,
+  detay: (firm, ctx, vergiNo) => (vergiNo || firm?.vergiNo) && FIRMA_DETAY(vergiNo || firm.vergiNo),
+  'sanayici-bilgileri': (firm, ctx, id) => {
+    const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
+    return firmaId && SANAYICI(firmaId);
+  },
+  'fatura-rapor': (firm, ctx, id) => {
+    const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
+    return firmaId && FATURA_RAPOR(firmaId);
+  },
   isgaliye: sourceRaw('isg'),
   'isgaliye-dosya': sourceFileRaw('isg'),
   'eksik-teminat': sourceRaw('et'),
@@ -1104,7 +1160,7 @@ async function runStatusCheck(ctx, firm, session) {
   const tokenCtx = session?.token ? { ...ctx, authHeader: `Bearer ${session.token}` } : null;
   const services = [['evrak-tipler', 'evrak-tipler', '/api/v1/evrak-tipler']];
   if (firm?.vergiNo) {
-    services.push(['detay', 'detay', `/api/v1/sanayici-panel/sanayici/${firm.vergiNo}/detay`]);
+    services.push(['detay', 'detay', FIRMA_DETAY(firm.vergiNo)]);
   }
   for (const source of Object.keys(SOURCE_NAMES)) {
     const id = firmaIdFor(ctx, firm, source);
@@ -1143,7 +1199,7 @@ async function runStatusCheck(ctx, firm, session) {
     ozet,
     denenmeyenler: [
       'evrak (POST): kayıt oluşturduğu için otomatik denenmez',
-      'Logo fatura servisleri: ayrı sunucu, ara katmana bağlı değil',
+      'sanayici-bilgileri ve fatura-rapor: liste biçiminde değil; /__erp/sanayici-bilgileri ve /__erp/fatura-rapor ile bakılır',
     ],
     servisler,
   };
@@ -1254,6 +1310,7 @@ export function createErpHandler(
       const firm = resolveFirm(ctx, req);
       const session = getSession(req);
 
+
       // Teşhis: evrak-tipler'i farklı yetki biçimleriyle dener, yalnızca durum kodlarını döner.
       if (pathname.replace(/\/$/, '') === '/__erp/tani') {
         const tries = [
@@ -1362,12 +1419,11 @@ export function createErpHandler(
       if (alertFileId) {
         return await sendAlertFile(ctx, firm, decodeURIComponent(alertFileId), res);
       }
-      if (dataRoute.load) {
-        return sendJson(res, 200, await dataRoute.load(ctx, firm));
-      }
-
       if (dataRoute.needsFirm && !firm?.vergiNo) {
         return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+      }
+      if (dataRoute.load) {
+        return sendJson(res, 200, await dataRoute.load(ctx, firm));
       }
       const { status, body } = await callErp(ctx, dataRoute.erpPath(firm));
       if (status >= 400) {

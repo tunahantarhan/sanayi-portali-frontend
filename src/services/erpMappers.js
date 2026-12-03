@@ -598,3 +598,197 @@ export const hasKatiAtikFile = (records, id, slot) =>
       String(k.id) === String(id) &&
       katiAtikFiles(k).some((f) => f.id === String(slot))
   );
+
+// ---- Alan adı büyük/küçük harf farkı ----
+// Logo yanıtı büyük harfli (FATURALAR, SATIRLAR); ERP aktarırken küçük harfe çevirebilir.
+const field = (obj, name) => {
+  if (!obj || typeof obj !== 'object') return undefined;
+  if (name in obj) return obj[name];
+  const key = Object.keys(obj).find((k) => k.toLowerCase() === name.toLowerCase());
+  return key === undefined ? undefined : obj[key];
+};
+
+// ---- Firma bilgisi (sanayici-bilgileri/{firmaId}, Saed Bey 2 Aralık) ----
+// Firma id ile çalışır; eski detay servisi vergi no ile arayıp aynı vergi no'lu inaktif kayıtları da
+// döndürüyordu. Kayıt biçimi (18 Kasım, tüm firmalar listesi): { firma: { isim, adres,
+// kontak_isimsoyisim, kontak_telefon, kontak_mail, parsel_isim }, parsel: { isim, ada_parsel },
+// nace: { isim (kod), aciklama } }. Tek kayıt nesne olarak da gelebilir.
+export const sanayiciRecords = (erp) => {
+  const data = erp?.data ?? erp;
+  const list = Array.isArray(data) ? data : data && typeof data === 'object' ? [data] : [];
+  return list.filter((r) => r && typeof r === 'object' && (r.firma || r.isim));
+};
+
+const uniq = (items) => [...new Set(items.filter(Boolean))];
+
+export const mapSanayiciProfile = (erp, vergiNo) => {
+  const kayitlar = sanayiciRecords(erp);
+  const firmaOf = (r) => r.firma || r;
+  const ilk = firmaOf(kayitlar[0] || {});
+  const nace = kayitlar.map((r) => r.nace).find((n) => n?.isim || n?.kod);
+  const yetkili =
+    ilk.kontak_isimsoyisim || ilk.kontak_telefon || ilk.kontak_mail
+      ? {
+          adSoyad: ilk.kontak_isimsoyisim || null,
+          telefon: ilk.kontak_telefon || null,
+          eposta: ilk.kontak_mail || null,
+        }
+      : null;
+  // Aynı firmanın parselleri tek kartta toplanır; adres farklıysa ayrı kart olur.
+  const yerler = new Map();
+  for (const r of kayitlar) {
+    const f = firmaOf(r);
+    const key = `${f.isim || ''}|${f.adres || ''}`;
+    const yer = yerler.get(key) || {
+      unvan: f.isim || ilk.isim || '',
+      adres: f.adres || null,
+      parseller: [],
+      tesisatlar: [],
+    };
+    yer.parseller = uniq([...yer.parseller, r.parsel?.isim || f.parsel_isim]);
+    yerler.set(key, yer);
+  }
+  return {
+    unvan: ilk.isim || '',
+    vergiNo,
+    nace: nace ? { kod: nace.isim || nace.kod, aciklama: nace.aciklama || null } : null,
+    yetkili,
+    yerler: [...yerler.values()],
+  };
+};
+
+// ---- Tüketim (fatura-rapor/{firmaId}: Logo fatura servisi ERP üzerinden, Saed Bey 2 Aralık) ----
+// Yanıt Logo'nun FaturaRaporKontrol biçimindedir: { Data: { CARIKOD, FATURALAR: [{ FATURANO,
+// ISLEMTARIHI, SATIRLAR: [{ HIZMETKOD, TUKETIMMIKTAR, BIRIM, HAREKETTURU, TESISATNO }] }] } }.
+// ERP bunu kendi zarfına koyabilir veya birden fazla cari kod için dizi dönebilir; FATURALAR nerede
+// olursa bulunur. Son 2 yıl gelir, ekranda son 12 ay gösterilir.
+
+// Sayaç tüketimi olan hizmet kodları (İDOSB Logo kodları, 2 Aralık örnek raporu). Aynı faturadaki
+// diğer kalemler (atık su, yönetim, çöp, analiz) tüketim grafiğine girmez.
+export const CONSUMPTION_CODES = {
+  'ELK-001-B': { tur: 'elektrik' },
+  'DGT-001': { tur: 'dogalgaz' },
+  'SU-001': { tur: 'su', kalite: '1. Kalite' },
+  'SU-002': { tur: 'su', kalite: '2. Kalite' },
+};
+
+const DEFAULT_UNITS = { elektrik: 'kWh', dogalgaz: 'kWh', su: 'm³' };
+const UNIT_NAMES = { kwh: 'kWh', m3: 'm³', 'm³': 'm³', sm3: 'Sm³' };
+const unitName = (b) => {
+  const text = String(b ?? '').trim();
+  return UNIT_NAMES[text.toLowerCase()] || text || null;
+};
+
+export const logoInvoices = (body, depth = 0) => {
+  if (!body || typeof body !== 'object' || depth > 5) return [];
+  if (Array.isArray(body)) {
+    return body.flatMap((x) =>
+      Array.isArray(field(x, 'SATIRLAR')) ? [x] : logoInvoices(x, depth + 1)
+    );
+  }
+  const list = field(body, 'FATURALAR');
+  if (Array.isArray(list)) return list;
+  return logoInvoices(field(body, 'Data'), depth + 1);
+};
+
+const monthKey = (date) => {
+  const ay = String(date ?? '').slice(0, 7);
+  return /^\d{4}-\d{2}$/.test(ay) ? ay : null;
+};
+export const addMonths = (ay, n) => {
+  const [y, m] = ay.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+const istanbulMonth = (now) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+  })
+    .format(now)
+    .slice(0, 7);
+
+// Tüketimi sayılmayan ama tüketim türünde olan kalem kodları (eşleme eksik mi, görmek için).
+export const unmappedConsumptionCodes = (body) =>
+  uniq(
+    logoInvoices(body).flatMap((f) =>
+      (field(f, 'SATIRLAR') || [])
+        .filter((s) => /^(ELEKTRIK|DOGALGAZ|SU)$/i.test(String(field(s, 'HAREKETTURU') || '')))
+        .map((s) =>
+          String(field(s, 'HIZMETKOD') || '')
+            .trim()
+            .toUpperCase()
+        )
+        .filter((kod) => kod && !CONSUMPTION_CODES[kod])
+    )
+  );
+
+// -> { turler: { elektrik?, su?, dogalgaz? } }; her tür { birim, seriler: [{ id, ad, aylar }] }.
+// Ay, faturanın işlem tarihinin ayıdır. Aynı tesisatın aynı aydaki kalemleri toplanır.
+export const mapConsumption = (body, now = new Date()) => {
+  const satirlar = [];
+  const seen = new Set();
+  for (const f of logoInvoices(body)) {
+    const no = field(f, 'FATURANO');
+    if (no) {
+      if (seen.has(no)) continue;
+      seen.add(no);
+    }
+    const ay = monthKey(field(f, 'ISLEMTARIHI'));
+    if (!ay) continue;
+    for (const s of field(f, 'SATIRLAR') || []) {
+      const kod =
+        CONSUMPTION_CODES[
+          String(field(s, 'HIZMETKOD') || '')
+            .trim()
+            .toUpperCase()
+        ];
+      const miktar = num(field(s, 'TUKETIMMIKTAR'));
+      if (!kod || miktar === null) continue;
+      satirlar.push({
+        ...kod,
+        tesisat: String(field(s, 'TESISATNO') ?? '').trim(),
+        ay,
+        miktar,
+        birim: unitName(field(s, 'BIRIM')),
+      });
+    }
+  }
+  if (!satirlar.length) return { turler: {} };
+
+  // Son 12 ay: en son faturalı aydan geriye (bu aydan ileri tarih sayılmaz).
+  const buAy = istanbulMonth(now);
+  const sonAy = satirlar.reduce((max, s) => (s.ay > max ? s.ay : max), '');
+  const bitis = sonAy > buAy ? buAy : sonAy;
+  if (bitis < addMonths(buAy, -12)) return { turler: {} };
+  const baslangic = addMonths(bitis, -11);
+
+  const turler = {};
+  for (const s of satirlar) {
+    if (s.ay < baslangic || s.ay > bitis) continue;
+    const tur = (turler[s.tur] ||= { birim: s.birim || DEFAULT_UNITS[s.tur], seriler: new Map() });
+    const id = [s.tesisat || '-', s.kalite || ''].join('|');
+    const seri = tur.seriler.get(id) || {
+      id,
+      ad:
+        s.tur === 'su'
+          ? [s.tesisat, s.kalite].filter(Boolean).join(' · ')
+          : s.tesisat
+            ? `Tesisat ${s.tesisat}`
+            : 'Tüketim',
+      aylar: new Map(),
+    };
+    seri.aylar.set(s.ay, (seri.aylar.get(s.ay) || 0) + s.miktar);
+    tur.seriler.set(id, seri);
+  }
+  for (const tur of Object.values(turler)) {
+    tur.seriler = [...tur.seriler.values()].map((seri) => ({
+      ...seri,
+      aylar: [...seri.aylar]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([ay, miktar]) => ({ ay, miktar: Math.round(miktar * 1000) / 1000 })),
+    }));
+  }
+  return { turler };
+};

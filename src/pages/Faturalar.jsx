@@ -18,6 +18,7 @@ import useApi from '../hooks/useApi';
 import FileLink from '../components/ui/FileLink';
 import Modal from '../components/ui/Modal';
 import SortableTh from '../components/ui/SortableTh';
+import SegmentedTabs from '../components/ui/SegmentedTabs';
 import { ErrorState } from '../components/ui/PageState';
 import {
   formatCurrency,
@@ -389,24 +390,16 @@ export default function Faturalar() {
       )}
 
       {/* Fatura grupları */}
-      <div className='mb-6 flex w-full max-w-2xl flex-wrap gap-1 rounded-xl bg-gray-100/80 p-1'>
-        {[...tenantConfig.invoiceGroups, { key: ALL, label: 'Tümü' }].map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => {
-              setActiveTab(tab.key);
-              setSelectedInvoices([]);
-            }}
-            className={`min-w-[130px] flex-1 rounded-lg px-3 py-2 text-xs font-medium transition-all duration-200 active:scale-95 sm:text-sm ${
-              activeTab === tab.key
-                ? 'bg-white text-gray-800 shadow-sm'
-                : 'text-gray-500 hover:bg-gray-200/50 hover:text-gray-700'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs
+        label='Fatura grupları'
+        className='mb-6'
+        tabs={[...tenantConfig.invoiceGroups, { key: ALL, label: 'Tümü' }]}
+        value={activeTab}
+        onChange={(key) => {
+          setActiveTab(key);
+          setSelectedInvoices([]);
+        }}
+      />
 
       <div className='overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm'>
         {error ? (

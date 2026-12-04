@@ -25,6 +25,7 @@ import SortableTh from '../components/ui/SortableTh';
 import Pagination from '../components/ui/Pagination';
 import usePagination from '../hooks/usePagination';
 import FileLink from '../components/ui/FileLink';
+import SegmentedTabs from '../components/ui/SegmentedTabs';
 import { ErrorState, LoadingState } from '../components/ui/PageState';
 import { formatDate, formatFileSize, toTimestamp } from '../utils/format';
 import { sortList, nextSort } from '../utils/sort';
@@ -547,30 +548,20 @@ export default function Basvurular() {
         </p>
       </div>
 
-      <div className='mb-8 flex w-full max-w-md space-x-2 rounded-xl bg-gray-100/80 p-1'>
-        <button
-          onClick={() => handleTabSwitch('yeni')}
-          className={`flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium transition-all ${
-            activeMainTab === 'yeni'
-              ? 'bg-white text-gray-900 shadow-sm'
-              : 'text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <PlusCircle className='h-4 w-4' />
-          Yeni Başvuru
-        </button>
-        <button
-          onClick={() => handleTabSwitch('takip')}
-          className={`flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium transition-all ${
-            activeMainTab === 'takip'
-              ? 'bg-white text-gray-900 shadow-sm'
-              : 'text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <ListFilter className='h-4 w-4' />
-          Başvuru Takip {applications.data && `(${appList.length})`}
-        </button>
-      </div>
+      <SegmentedTabs
+        label='Başvuru işlemleri'
+        className='mb-8'
+        tabs={[
+          { key: 'yeni', label: 'Yeni Başvuru', icon: PlusCircle },
+          {
+            key: 'takip',
+            label: `Başvuru Takip${applications.data ? ` (${appList.length})` : ''}`,
+            icon: ListFilter,
+          },
+        ]}
+        value={activeMainTab}
+        onChange={handleTabSwitch}
+      />
 
       {/* YENİ BAŞVURU */}
       {activeMainTab === 'yeni' &&

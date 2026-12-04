@@ -3,6 +3,7 @@ import { Mail, MessageSquare, FileText, CheckCircle2, XCircle, Inbox, Paperclip 
 import { getKepMessages, getSentMessages, fileUrls } from '../services/api';
 import useApi from '../hooks/useApi';
 import FileLink from '../components/ui/FileLink';
+import SegmentedTabs from '../components/ui/SegmentedTabs';
 import Pagination from '../components/ui/Pagination';
 import usePagination from '../hooks/usePagination';
 import { LoadingState, ErrorState, EmptyState } from '../components/ui/PageState';
@@ -172,23 +173,13 @@ export default function Bilgilendirmeler() {
         </p>
       </div>
 
-      <div className='mb-6 flex w-full max-w-md space-x-2 rounded-xl bg-gray-100/80 p-1'>
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.key}
-              onClick={() => setTab(t.key)}
-              className={`flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium transition-all ${
-                tab === t.key ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-              }`}
-            >
-              <Icon className='h-4 w-4' />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedTabs
+        label='Bilgilendirme türleri'
+        className='mb-6'
+        tabs={TABS}
+        value={tab}
+        onChange={setTab}
+      />
 
       <div className='overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm'>
         {tab === 'kep' ? <KepList /> : <MessageList />}

@@ -5,6 +5,7 @@ import { tenantConfig } from '../config';
 import { getAlerts, getIsgaliye, fileUrls } from '../services/api';
 import useApi from '../hooks/useApi';
 import FileLink from '../components/ui/FileLink';
+import SegmentedTabs from '../components/ui/SegmentedTabs';
 import SortableTh from '../components/ui/SortableTh';
 import { LoadingState, ErrorState, EmptyState } from '../components/ui/PageState';
 import Pagination from '../components/ui/Pagination';
@@ -446,18 +447,13 @@ export default function HesapDurumu() {
         </div>
       ) : (
         <>
-          <div className='mb-4 flex w-full flex-wrap gap-1 rounded-xl bg-gray-100/80 p-1 sm:w-fit'>
-            {tabs.map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => setSearchParams({ sekme: tab.key }, { replace: true })}
-                className={`flex min-w-[130px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-xs font-medium transition-all duration-200 active:scale-95 sm:flex-none sm:text-sm ${
-                  active.key === tab.key
-                    ? 'bg-white text-gray-800 shadow-sm'
-                    : 'text-gray-500 hover:bg-gray-200/50 hover:text-gray-700'
-                }`}
-              >
-                {tab.label}
+          <SegmentedTabs
+            label='Hesap kayıtları'
+            className='mb-4'
+            tabs={tabs.map((tab) => ({
+              key: tab.key,
+              label: tab.label,
+              badge: (
                 <span
                   className={`rounded-full px-1.5 text-xs ${
                     tab.key === ISGALIYE ? 'bg-gray-200 text-gray-600' : 'bg-red-100 text-red-700'
@@ -465,9 +461,11 @@ export default function HesapDurumu() {
                 >
                   {tab.rows.length}
                 </span>
-              </button>
-            ))}
-          </div>
+              ),
+            }))}
+            value={active.key}
+            onChange={(key) => setSearchParams({ sekme: key }, { replace: true })}
+          />
 
           <div className='mb-4 flex flex-wrap items-end justify-between gap-2'>
             <p className='text-sm text-gray-500'>{TAB_INFO[active.key]}</p>

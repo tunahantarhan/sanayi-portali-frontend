@@ -60,6 +60,12 @@ export const mockConsumption = {
           ad: 'X-101 · 2. Kalite',
           aylar: monthly([1500, 1580, 1490, 1420, 1700, 1810, 1900, 1880, 1690, 1620, 1580, 1660]),
         },
+        {
+          id: 'X-101-atik',
+          ad: 'X-101 · Atık Su',
+          toplamaGirmez: true,
+          aylar: monthly([1480, 1560, 1470, 1400, 1680, 1790, 1880, 1850, 1670, 1600, 1560, 1640]),
+        },
       ],
     },
     dogalgaz: {

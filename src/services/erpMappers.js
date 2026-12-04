@@ -664,13 +664,17 @@ export const mapSanayiciProfile = (erp, vergiNo) => {
 // olursa bulunur. Son 2 yıl gelir, ekranda son 12 ay gösterilir.
 
 // Sayaç tüketimi olan hizmet kodları (İDOSB Logo kodları, 2 Aralık örnek raporu). Aynı faturadaki
-// diğer kalemler (atık su, yönetim, çöp, analiz) tüketim grafiğine girmez.
+// diğer kalemler (yönetim, çöp, analiz) tüketim grafiğine girmez. Atık su, hizmet kodundan değil
+// hareket türünden (ATIKSU) tanınır ve su grafiğinde ayrı çizgi olur (Ahmet Bey, 3 Aralık).
 export const CONSUMPTION_CODES = {
   'ELK-001-B': { tur: 'elektrik' },
   'DGT-001': { tur: 'dogalgaz' },
   'SU-001': { tur: 'su', kalite: '1. Kalite' },
   'SU-002': { tur: 'su', kalite: '2. Kalite' },
 };
+
+const ATIK_SU = { tur: 'su', kalite: 'Atık Su' };
+const isAtikSu = (s) => /^ATIKSU$/i.test(String(field(s, 'HAREKETTURU') || '').trim());
 
 const DEFAULT_UNITS = { elektrik: 'kWh', dogalgaz: 'kWh', su: 'm³' };
 const UNIT_NAMES = { kwh: 'kWh', m3: 'm³', 'm³': 'm³', sm3: 'Sm³' };
@@ -709,6 +713,19 @@ const istanbulMonth = (now) =>
     .format(now)
     .slice(0, 7);
 
+// Atık su kalemlerinin kodları (hangi kodların sayıldığını görmek için loga yazılır).
+export const atikSuCodes = (body) =>
+  uniq(
+    logoInvoices(body).flatMap((f) =>
+      (field(f, 'SATIRLAR') || [])
+        .filter(isAtikSu)
+        .map(
+          (s) =>
+            `${String(field(s, 'HIZMETKOD') || '?').trim()} (${unitName(field(s, 'BIRIM')) || '?'})`
+        )
+    )
+  );
+
 // Tüketimi sayılmayan ama tüketim türünde olan kalem kodları (eşleme eksik mi, görmek için).
 export const unmappedConsumptionCodes = (body) =>
   uniq(
@@ -737,15 +754,26 @@ export const mapConsumption = (body, now = new Date()) => {
     }
     const ay = monthKey(field(f, 'ISLEMTARIHI'));
     if (!ay) continue;
+    // Aynı faturada aynı tesisatın atık su miktarı birden fazla kalemde (ör. bedel ve kirlilik payı)
+    // tekrar edebilir; aynı miktar bir kez sayılır. m³ dışındaki atık su kalemleri sayılmaz.
+    const atikSuGorulen = new Set();
     for (const s of field(f, 'SATIRLAR') || []) {
-      const kod =
-        CONSUMPTION_CODES[
-          String(field(s, 'HIZMETKOD') || '')
-            .trim()
-            .toUpperCase()
-        ];
+      const atikSu = isAtikSu(s);
+      const kod = atikSu
+        ? ATIK_SU
+        : CONSUMPTION_CODES[
+            String(field(s, 'HIZMETKOD') || '')
+              .trim()
+              .toUpperCase()
+          ];
       const miktar = num(field(s, 'TUKETIMMIKTAR'));
       if (!kod || miktar === null) continue;
+      if (atikSu) {
+        const birim = unitName(field(s, 'BIRIM'));
+        const anahtar = `${String(field(s, 'TESISATNO') ?? '').trim()}|${miktar}`;
+        if ((birim && birim !== 'm³') || !miktar || atikSuGorulen.has(anahtar)) continue;
+        atikSuGorulen.add(anahtar);
+      }
       satirlar.push({
         ...kod,
         tesisat: String(field(s, 'TESISATNO') ?? '').trim(),
@@ -777,6 +805,8 @@ export const mapConsumption = (body, now = new Date()) => {
           : s.tesisat
             ? `Tesisat ${s.tesisat}`
             : 'Tüketim',
+      // Atık su kullanılan sudan hesaplanır; kartın üstündeki toplama eklenmez.
+      ...(s.kalite === ATIK_SU.kalite ? { toplamaGirmez: true } : {}),
       aylar: new Map(),
     };
     seri.aylar.set(s.ay, (seri.aylar.get(s.ay) || 0) + s.miktar);
@@ -792,3 +822,4 @@ export const mapConsumption = (body, now = new Date()) => {
   }
   return { turler };
 };
+

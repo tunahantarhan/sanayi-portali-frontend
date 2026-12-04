@@ -42,9 +42,10 @@ export const getDashboardData = () =>
 
 // GET /api/consumption -> { turler: { elektrik?, su?, dogalgaz? } }
 //   her tür: { birim, seriler: [{ id, ad, aylar: [{ ay: 'YYYY-MM', miktar }] }] }  (son 12 ay)
-//   Seri: firmanın bir tesisatı (suda tesisat + kalite). Aboneliği olmayan tür gönderilmez.
+//   Seri: firmanın bir tesisatı (suda tesisat + kalite; atık su ayrı seri). Aboneliği olmayan tür
+//   gönderilmez. toplamaGirmez: true olan seri (atık su) kartın üstündeki toplama eklenmez.
 // Kaynak: ERP fatura-rapor servisi (Logo fatura kalemleri, son 2 yıl; Saed Bey 2 Aralık). Sayılan
-//   kalemler: ELK-001-B, DGT-001 (kWh); SU-001, SU-002 (m³). Eşleme: erpMappers.mapConsumption.
+//   kalemler: ELK-001-B, DGT-001 (kWh); SU-001, SU-002 ve ATIKSU kalemleri (m³). Eşleme: erpMappers.mapConsumption.
 export const getConsumption = () =>
   isMockFor('consumption') ? mockApi.getConsumption() : get('/consumption');
 

@@ -129,7 +129,10 @@ function ConsumptionChart({ type, data }) {
   const seriler = [...data.seriler].sort((a, b) => String(a.id).localeCompare(String(b.id)));
   const rows = toChartRows(seriler);
   const last = rows[rows.length - 1];
-  const lastTotal = last ? seriler.reduce((sum, s) => sum + (last[s.id] ?? 0), 0) : null;
+  // Atık su gibi toplamaGirmez serileri grafikte görünür, üstteki toplama girmez
+  const lastTotal = last
+    ? seriler.filter((s) => !s.toplamaGirmez).reduce((sum, s) => sum + (last[s.id] ?? 0), 0)
+    : null;
   const unit = (v) => (v === null || v === undefined ? '—' : `${formatNumber(v)} ${data.birim}`);
 
   return (

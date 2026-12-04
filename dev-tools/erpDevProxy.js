@@ -21,6 +21,7 @@ import {
   ALERT_FILE_KEYS,
   alertFileIdPattern,
   applicationFiles,
+  atikSuCodes,
   hasAnnouncementFile,
   hasEvselAtikFile,
   hasKatiAtikFile,
@@ -503,11 +504,14 @@ async function loadConsumption(ctx, firm) {
   if (!first && body && typeof body === 'object' && !Array.isArray(body)) {
     ctx.log(`fatura-rapor: fatura listesi bulunamadı | gelen alanlar: ${Object.keys(body).join(', ')}`);
   }
-  const yeniKodlar = unmappedConsumptionCodes(body).filter((k) => !loggedConsumptionCodes.has(k));
-  if (yeniKodlar.length) {
-    yeniKodlar.forEach((k) => loggedConsumptionCodes.add(k));
-    ctx.log(`fatura-rapor: tüketime sayılmayan hizmet kodları: ${yeniKodlar.join(', ')}`);
-  }
+  const logNew = (codes, text) => {
+    const yeni = codes.filter((k) => !loggedConsumptionCodes.has(`${text}:${k}`));
+    if (!yeni.length) return;
+    yeni.forEach((k) => loggedConsumptionCodes.add(`${text}:${k}`));
+    ctx.log(`fatura-rapor: ${text}: ${yeni.join(', ')}`);
+  };
+  logNew(unmappedConsumptionCodes(body), 'tüketime sayılmayan hizmet kodları');
+  logNew(atikSuCodes(body), 'atık su kalemleri (kod, birim)');
   return mapConsumption(body);
 }
 

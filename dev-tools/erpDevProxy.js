@@ -736,7 +736,9 @@ const codeNotSent = (res, status) =>
       )
     : sendError(res, 502, 'ERP_ERROR', 'Kod gönderilemedi. Lütfen tekrar deneyiniz.');
 const isOk = (status) => status >= 200 && status < 300;
-const WRONG_CREDENTIALS = [401, 422];
+// Yanlış şifre 401/422, kayıtsız vergi no başka bir 4xx dönebiliyor (4 Aralık). Hepsi aynı mesajı
+// alır; böylece portal üzerinden hangi vergi numarasının kayıtlı olduğu anlaşılmaz.
+const WRONG_CREDENTIALS = [400, 401, 403, 404, 422];
 
 const noPending = (res) =>
   sendError(res, 401, 'NO_PENDING_LOGIN', 'Oturum süresi doldu, lütfen tekrar giriş yapınız.');
@@ -769,8 +771,8 @@ const authRoutes = {
     const waitSec = takeAttempt(ctx, 'login', vergiNo);
     if (waitSec) return tooManyAttempts(res, waitSec);
     const status = await requestCode(ctx, vergiNo, sifre);
-    // ERP şu an bilgiler yanlış olsa da 200 dönüyor (hesap var/yok sızdırmamak için, 13 Kasım).
-    // Yanlış vergi no/şifrede hata kodu dönmeye başlarsa kullanıcı doğrulama ekranına geçmez.
+    // ERP yanlış vergi no veya şifrede hata döner (4 Aralık); kullanıcı doğrulama ekranına geçmez.
+    // Kayıtsız vergi no ile yanlış şifre aynı hatayı almalı, hesap var/yok sızdırılmaz.
     if (WRONG_CREDENTIALS.includes(status)) {
       return sendError(res, 401, 'INVALID_CREDENTIALS', 'Vergi numarası veya şifre hatalı.');
     }

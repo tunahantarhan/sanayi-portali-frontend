@@ -136,10 +136,12 @@ export const tenantConfig = {
   // Fatura grupları (sekmeler), bu sırayla; ilki açılışta seçilidir, "Tümü" sekmesi en sonda.
   // `tipler`, Logo dosya adındaki fatura tipi kodlarıdır. `digerleri: true` olan grup, başka gruba
   // girmeyen bütün tipleri de toplar (KAV dahil). Listede faturanın türü olarak grubun adı yazar.
+  // ILAVE: klasörde PDF'i olmayan Logo faturaları (analiz, kira, elle kesilen hizmet faturaları...);
+  // listede kalemlerinin adı yazar.
   invoiceGroups: [
     { key: 'elektrik_dogalgaz', label: 'Elektrik & Doğalgaz', tipler: ['ELK', 'GAZ'] },
     { key: 'su_diger', label: 'Su ve Diğer', tipler: ['SUK', 'ART'], digerleri: true },
-    { key: 'ilave', label: 'İlave Faturalar', tipler: ['YON', 'COP'] },
+    { key: 'ilave', label: 'İlave Faturalar', tipler: ['YON', 'COP', 'ILAVE'] },
   ],
 
   // Faturalarda gösterilecek son ay sayısı (Ahmet Bey: "son 12 ay yeterli").

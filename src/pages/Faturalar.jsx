@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { Fragment, useState, useMemo } from 'react';
 import {
   Filter,
   CreditCard,
@@ -10,6 +10,7 @@ import {
   Info,
   FileText,
   ExternalLink,
+  ChevronRight,
 } from 'lucide-react';
 import { getInvoices, fileUrls } from '../services/api';
 import { tenantConfig } from '../config';
@@ -18,7 +19,13 @@ import FileLink from '../components/ui/FileLink';
 import Modal from '../components/ui/Modal';
 import SortableTh from '../components/ui/SortableTh';
 import { ErrorState } from '../components/ui/PageState';
-import { formatCurrency, formatDate, formatPeriod, toTimestamp } from '../utils/format';
+import {
+  formatCurrency,
+  formatDate,
+  formatNumber,
+  formatPeriod,
+  toTimestamp,
+} from '../utils/format';
 import Pagination from '../components/ui/Pagination';
 import usePagination from '../hooks/usePagination';
 import { groupOfType, invoiceGroup, recentInvoices } from '../utils/invoices';
@@ -43,9 +50,11 @@ const STATUS = {
   },
 };
 
+// İlave kalemlerde türün yerine kalemin adı yazar
+const invoiceName = (inv) => inv.aciklama || invoiceGroup(inv.tip)?.label || inv.tip;
+
 const SORTERS = {
-  tip: (inv) => invoiceGroup(inv.tip)?.label || inv.tip,
-  faturaNo: (inv) => inv.faturaNo || '',
+  tip: invoiceName,
   donem: (inv) => inv.donem || '',
   tesisatNo: (inv) => inv.tesisatNo || '',
   sonOdeme: (inv) => toTimestamp(inv.sonOdeme),
@@ -66,11 +75,15 @@ function StatusBadge({ status }) {
   );
 }
 
+// Logo'dan gelen tutar: 0 gelen kalemlerin anlamı netleşmedi (ödenmiş olabilir), "—" gösterilir.
+const logoAmount = (v) => (v ? formatCurrency(v) : '—');
+
 // Faturanın Logo e-belgesi (HTML). Belge ayrı, kısıtlı bir çerçevede açılır: içindeki script
 // çalışmaz (sunucu da aynı kısıtlamayla gönderir). PDF düzelince buraya indirme düğmesi eklenecek.
 function InvoiceDocumentModal({ invoice, onClose }) {
-  const url = fileUrls.invoiceDocument(invoice.id);
-  const title = `${invoiceGroup(invoice.tip)?.label || invoice.tip} Faturası`;
+  const url = fileUrls.invoiceDocument(invoice.faturaNo);
+  const [loaded, setLoaded] = useState(false);
+  const title = invoice.tip === 'ILAVE' ? 'Fatura' : `${invoiceName(invoice)} Faturası`;
   return (
     <Modal
       title={title}
@@ -105,19 +118,64 @@ function InvoiceDocumentModal({ invoice, onClose }) {
       }
     >
       {url ? (
-        <iframe
-          src={url}
-          title={title}
-          sandbox=''
-          referrerPolicy='no-referrer'
-          className='h-[70vh] w-full border-0 bg-white'
-        />
+        <div className='relative h-[70vh]'>
+          {/* Belge ERP'den alınırken bekleme göstergesi (iframe ilerleme bilgisi vermez) */}
+          {!loaded && (
+            <div className='absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white text-sm text-gray-500'>
+              <Loader2 className='h-8 w-8 animate-spin text-brand' />
+              Fatura yükleniyor...
+            </div>
+          )}
+          <iframe
+            src={url}
+            title={title}
+            sandbox=''
+            referrerPolicy='no-referrer'
+            onLoad={() => setLoaded(true)}
+            className='h-full w-full border-0 bg-white'
+          />
+        </div>
       ) : (
         <p className='p-8 text-center text-sm text-gray-500'>
           Demo modunda fatura belgesi gösterilmez. Canlıda faturanın e-belgesi burada açılır.
         </p>
       )}
     </Modal>
+  );
+}
+
+// Faturanın Logo kalemleri (akordeon içinde)
+function InvoiceItems({ items }) {
+  const hasTesisat = items.some((k) => k.tesisatNo);
+  return (
+    <div className='overflow-x-auto rounded-xl border border-gray-200 bg-white'>
+      <table className='min-w-full text-sm'>
+        <thead className='bg-gray-50 text-xs text-gray-500'>
+          <tr>
+            <th className='px-4 py-2 text-left font-medium'>Hizmet</th>
+            {hasTesisat && <th className='px-4 py-2 text-left font-medium'>Tesisat No</th>}
+            <th className='px-4 py-2 text-right font-medium'>Miktar</th>
+            <th className='px-4 py-2 text-right font-medium'>Tutar (KDV dahil)</th>
+          </tr>
+        </thead>
+        <tbody className='divide-y divide-gray-100'>
+          {items.map((k, i) => (
+            <tr key={i}>
+              <td className='px-4 py-2 text-gray-800'>{k.aciklama}</td>
+              {hasTesisat && <td className='px-4 py-2 text-gray-500'>{k.tesisatNo || '—'}</td>}
+              <td className='whitespace-nowrap px-4 py-2 text-right text-gray-500'>
+                {k.miktar != null && k.birim
+                  ? `${formatNumber(k.miktar, Number.isInteger(k.miktar) ? 0 : 2)} ${k.birim}`
+                  : '—'}
+              </td>
+              <td className='whitespace-nowrap px-4 py-2 text-right font-medium text-gray-900'>
+                {logoAmount(k.tutar)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -134,6 +192,9 @@ export default function Faturalar() {
   const [sortConfig, setSortConfig] = useState({ key: 'donem', direction: 'desc' });
 
   const [documentInvoice, setDocumentInvoice] = useState(null);
+  const [openRows, setOpenRows] = useState([]);
+  const toggleRow = (id) =>
+    setOpenRows((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState(ALL);
   const [minAmount, setMinAmount] = useState('');
@@ -141,8 +202,6 @@ export default function Faturalar() {
 
   const hasStatus = invoices.some((inv) => inv.durum);
   const hasTesisat = invoices.some((inv) => inv.tesisatNo);
-  // Fatura no ve belge, faturanın Logo kaydıyla eşleşebildiği satırlarda gelir
-  const hasFaturaNo = invoices.some((inv) => inv.faturaNo);
   // Klasörden okunan faturalarda son ödeme tarihi yok (dosya adında bulunmuyor)
   const hasDueDate = invoices.some((inv) => inv.sonOdeme);
 
@@ -205,8 +264,7 @@ export default function Faturalar() {
     (paymentEnabled ? 1 : 0) +
     (hasStatus ? 1 : 0) +
     (hasTesisat ? 1 : 0) +
-    (hasDueDate ? 1 : 0) +
-    (hasFaturaNo ? 1 : 0);
+    (hasDueDate ? 1 : 0);
 
   return (
     <div className='relative mx-auto max-w-7xl pb-24'>
@@ -318,6 +376,18 @@ export default function Faturalar() {
         </div>
       </div>
 
+      {invoices.some((inv) => inv.kalemler?.length) && (
+        <div className='mb-6 flex items-start gap-2 rounded-xl border border-gray-200 bg-white p-3 text-xs text-gray-600'>
+          <Info className='mt-0.5 h-4 w-4 shrink-0 text-brand' />
+          <p>
+            Faturanın kalemlerini (yönetim aidatı, taşıma bedeli, vergiler vb.) görmek için satıra,
+            faturanın tamamını görmek için fatura numarasına tıklayın.
+            {activeTab === 'ilave' &&
+              ' Bu sekmede tüketim faturaları dışında kesilen faturalar (analiz, hizmet bedelleri vb.) listelenir.'}
+          </p>
+        </div>
+      )}
+
       {/* Fatura grupları */}
       <div className='mb-6 flex w-full max-w-2xl flex-wrap gap-1 rounded-xl bg-gray-100/80 p-1'>
         {[...tenantConfig.invoiceGroups, { key: ALL, label: 'Tümü' }].map((tab) => (
@@ -358,7 +428,6 @@ export default function Faturalar() {
                     </th>
                   )}
                   <SortableTh sortConfig={sortConfig} onSort={handleSort} k='tip'>Fatura Türü</SortableTh>
-                  {hasFaturaNo && <SortableTh sortConfig={sortConfig} onSort={handleSort} k='faturaNo'>Fatura No</SortableTh>}
                   <SortableTh sortConfig={sortConfig} onSort={handleSort} k='donem'>Dönem</SortableTh>
                   {hasTesisat && <SortableTh sortConfig={sortConfig} onSort={handleSort} k='tesisatNo'>Tesisat No</SortableTh>}
                   {hasDueDate && <SortableTh sortConfig={sortConfig} onSort={handleSort} k='sonOdeme'>Son Ödeme</SortableTh>}
@@ -391,75 +460,110 @@ export default function Faturalar() {
                   invoicePages.pageItems.map((invoice, index) => {
                     const isPayable = invoice.durum !== 'odendi';
                     const isSelected = selectedInvoices.includes(invoice.id);
+                    const hasDetail = invoice.kalemler?.length > 0;
+                    const isOpen = hasDetail && openRows.includes(invoice.id);
+                    const fromLogo = invoice.pdf === false;
                     return (
-                      <tr
-                        key={`${invoice.id}-${sortConfig.key}-${sortConfig.direction}-${activeTab}`}
-                        style={{ animationDelay: `${Math.min(index * 30, 240)}ms` }}
-                        className={`animate-cascade-row transition-all duration-200 hover:bg-gray-50/70 ${
-                          isSelected ? 'bg-brand/5 hover:bg-brand/10' : ''
-                        }`}
-                      >
-                        {paymentEnabled && (
-                          <td className='whitespace-nowrap px-6 py-4'>
-                            <input
-                              type='checkbox'
-                              aria-label='Faturayı seç'
-                              disabled={!isPayable}
-                              checked={isSelected}
-                              onChange={() => handleSelectOne(invoice.id)}
-                              className='h-4 w-4 rounded border-gray-300 text-brand focus:ring-brand disabled:cursor-not-allowed disabled:opacity-30'
-                            />
+                      <Fragment key={`${invoice.id}-${sortConfig.key}-${sortConfig.direction}-${activeTab}`}>
+                        <tr
+                          style={{ animationDelay: `${Math.min(index * 30, 240)}ms` }}
+                          onClick={hasDetail ? () => toggleRow(invoice.id) : undefined}
+                          className={`animate-cascade-row transition-all duration-200 hover:bg-gray-50/70 ${
+                            hasDetail ? 'cursor-pointer' : ''
+                          } ${isSelected || isOpen ? 'bg-brand/5 hover:bg-brand/10' : ''}`}
+                        >
+                          {paymentEnabled && (
+                            <td className='whitespace-nowrap px-6 py-4' onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type='checkbox'
+                                aria-label='Faturayı seç'
+                                disabled={!isPayable}
+                                checked={isSelected}
+                                onChange={() => handleSelectOne(invoice.id)}
+                                className='h-4 w-4 rounded border-gray-300 text-brand focus:ring-brand disabled:cursor-not-allowed disabled:opacity-30'
+                              />
+                            </td>
+                          )}
+                          <td className='px-6 py-4 text-sm font-medium text-gray-900'>
+                            <div className='flex items-center gap-2'>
+                              {hasDetail ? (
+                                <button
+                                  type='button'
+                                  aria-expanded={isOpen}
+                                  aria-label={isOpen ? 'Kalemleri gizle' : 'Kalemleri göster'}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleRow(invoice.id);
+                                  }}
+                                  className='-ml-1 rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700'
+                                >
+                                  <ChevronRight
+                                    className={`h-4 w-4 transition-transform duration-200 ${isOpen ? 'rotate-90' : ''}`}
+                                  />
+                                </button>
+                              ) : (
+                                <span className='w-5' />
+                              )}
+                              <span className='max-w-xs truncate' title={invoiceName(invoice)}>
+                                {invoiceName(invoice)}
+                              </span>
+                            </div>
                           </td>
-                        )}
-                        <td className='whitespace-nowrap px-6 py-4 text-sm font-medium text-gray-900'>
-                          {invoiceGroup(invoice.tip)?.label || invoice.tip}
-                        </td>
-                        {hasFaturaNo && (
                           <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
-                            {invoice.faturaNo || '—'}
+                            {formatPeriod(invoice.donem)}
                           </td>
-                        )}
-                        <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
-                          {formatPeriod(invoice.donem)}
-                        </td>
-                        {hasTesisat && (
-                          <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
-                            {invoice.tesisatNo || '—'}
+                          {hasTesisat && (
+                            <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
+                              {invoice.tesisatNo || '—'}
+                            </td>
+                          )}
+                          {hasDueDate && (
+                            <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
+                              {formatDate(invoice.sonOdeme)}
+                            </td>
+                          )}
+                          {hasStatus && (
+                            <td className='whitespace-nowrap px-6 py-4'>
+                              <StatusBadge status={invoice.durum} />
+                            </td>
+                          )}
+                          <td className='whitespace-nowrap px-6 py-4 text-right text-sm font-semibold text-gray-900'>
+                            {fromLogo ? logoAmount(invoice.tutar) : formatCurrency(invoice.tutar)}
                           </td>
-                        )}
-                        {hasDueDate && (
-                          <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
-                            {formatDate(invoice.sonOdeme)}
+                          <td
+                            className='whitespace-nowrap px-6 py-4 text-right text-sm'
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className='inline-flex items-center gap-4'>
+                              {invoice.belge && invoice.faturaNo && (
+                                <button
+                                  type='button'
+                                  onClick={() => setDocumentInvoice(invoice)}
+                                  title='Faturayı görüntüle'
+                                  className='inline-flex items-center gap-1 text-xs font-medium tabular-nums text-brand transition-colors hover:text-brand-dark hover:underline'
+                                >
+                                  <FileText className='h-3.5 w-3.5 shrink-0' />
+                                  {invoice.faturaNo}
+                                </button>
+                              )}
+                              {invoice.pdf !== false && (
+                                <FileLink
+                                  url={fileUrls.invoicePdf(invoice.id)}
+                                  label='EK'
+                                  fileName={`${invoice.tip}_${invoice.donem}${invoice.tesisatNo ? `_${invoice.tesisatNo}` : ''}.pdf`}
+                                />
+                              )}
+                            </div>
                           </td>
+                        </tr>
+                        {isOpen && (
+                          <tr className='bg-gray-50/60'>
+                            <td colSpan={columnCount} className='px-6 pb-4 pt-1'>
+                              <InvoiceItems items={invoice.kalemler} />
+                            </td>
+                          </tr>
                         )}
-                        {hasStatus && (
-                          <td className='whitespace-nowrap px-6 py-4'>
-                            <StatusBadge status={invoice.durum} />
-                          </td>
-                        )}
-                        <td className='whitespace-nowrap px-6 py-4 text-right text-sm font-semibold text-gray-900'>
-                          {formatCurrency(invoice.tutar)}
-                        </td>
-                        <td className='whitespace-nowrap px-6 py-4 text-right text-sm'>
-                          <div className='inline-flex items-center gap-4'>
-                            {invoice.belge && (
-                              <button
-                                type='button'
-                                onClick={() => setDocumentInvoice(invoice)}
-                                className='inline-flex items-center gap-1.5 font-medium text-brand transition-colors hover:text-brand-dark'
-                              >
-                                <FileText className='h-4 w-4 shrink-0' />
-                                Görüntüle
-                              </button>
-                            )}
-                            <FileLink
-                              url={fileUrls.invoicePdf(invoice.id)}
-                              label='EK'
-                              fileName={`${invoice.tip}_${invoice.donem}${invoice.tesisatNo ? `_${invoice.tesisatNo}` : ''}.pdf`}
-                            />
-                          </div>
-                        </td>
-                      </tr>
+                      </Fragment>
                     );
                   })
                 )}

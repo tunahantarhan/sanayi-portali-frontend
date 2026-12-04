@@ -823,10 +823,11 @@ export const mapConsumption = (body, now = new Date()) => {
   return { turler };
 };
 
-// ---- Klasördeki faturaların Logo faturasıyla eşleşmesi (fatura belgesi için) ----
+// ---- Logo faturaları: klasördeki faturalarla eşleşme, kalemler ve İlave Faturalar ----
 // Klasördeki PDF adında fatura no yok; fatura-rapor'da var. Eşleşme: aynı fatura tarihi ve aynı
 // tesisat no. Birden fazla aday kalırsa fatura tipinin hareket türüyle ayrılır; yine de tek fatura
 // bulunamazsa eşleşme yapılmaz (yanlış faturanın belgesi açılmasın). Tutar klasörden (KDV dahil) kalır.
+// Eşleşmeyen Logo faturaları (analiz, kira, elle kesilen hizmet faturaları...) İlave Faturalar olur.
 const TIP_MOVES = {
   ELK: ['ELEKTRIK'],
   GAZ: ['DOGALGAZ'],
@@ -840,13 +841,36 @@ const normTesisat = (v) =>
     .replace(/\s+/g, '')
     .toUpperCase();
 
+const isoDay = (v) => {
+  const d = String(v ?? '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+};
+
+// Fatura kalemi. ODEMETUTARI kalemin KDV dahil tutarı (4 Aralık: 83 m³ × 62 TL × 1,01 = 5.197,46);
+// ama bazı faturalarda bütün kalemler 0 geliyor (ödenmiş olabilir). Ekranda 0 tutar "—" gösterilir.
+// FATURATOPLAMI faturanın KDV dahil toplamı (klasördeki PDF tutarıyla aynı).
+const mapKalem = (s) => {
+  const birim = unitName(field(s, 'BIRIM'));
+  return {
+    kod: String(field(s, 'HIZMETKOD') || '').trim() || null,
+    aciklama: String(field(s, 'HIZMETACIKLAMA') || '').trim() || 'Hizmet',
+    tesisatNo: String(field(s, 'TESISATNO') ?? '').trim() || null,
+    // Birimi olmayan miktar (ör. yönetim aidatında) neyin miktarı olduğu belli olmadığı için gösterilmez
+    miktar: birim ? num(field(s, 'TUKETIMMIKTAR')) : null,
+    birim,
+    tutar: num(field(s, 'ODEMETUTARI')),
+  };
+};
+
 const logoSummary = (f) => {
   const satirlar = field(f, 'SATIRLAR') || [];
   const ilk = (name) => satirlar.map((s) => field(s, name)).find(Boolean) || null;
   const firmaNo = field(f, 'FIRMANO') ?? field(f, 'FIRMA_NO');
+  const kalemler = satirlar.map(mapKalem);
+  const toplam = num(field(f, 'FATURATOPLAMI'));
   return {
     faturaNo: String(field(f, 'FATURANO') || '').trim(),
-    tarih: String(field(f, 'ISLEMTARIHI') || '').slice(0, 10),
+    tarih: isoDay(field(f, 'ISLEMTARIHI')),
     tesisatlar: new Set(satirlar.map((s) => normTesisat(field(s, 'TESISATNO'))).filter(Boolean)),
     hareketler: new Set(
       satirlar.map((s) =>
@@ -855,30 +879,114 @@ const logoSummary = (f) => {
           .toUpperCase()
       )
     ),
-    sonOdeme: String(ilk('SONODEMETARIHI') || ilk('VADETARIHI') || '').slice(0, 10) || null,
+    sonOdeme: isoDay(ilk('SONODEMETARIHI') || ilk('VADETARIHI')),
     firmaNo: firmaNo == null || firmaNo === '' ? null : String(firmaNo).trim(),
+    toplam: toplam ?? kalemler.reduce((sum, k) => sum + (k.tutar || 0), 0),
+    kalemler,
   };
 };
 
-// folderInvoices: [{ id, tip, tarih, tesisatNo }] -> Map(id -> { faturaNo, sonOdeme, firmaNo })
+// Servis aynı faturayı birden fazla yılın yanıtında döndürebiliyor (Saed Bey, 3 Aralık); fatura no
+// başına bir kayıt kalır. Tekrar kalırsa eşleşme "iki aday" görüp hiçbir faturayı eşleştirmiyordu.
+const uniqueLogoInvoices = (body) => {
+  const byNo = new Map();
+  for (const f of logoInvoices(body).map(logoSummary)) {
+    if (f.faturaNo && !byNo.has(f.faturaNo)) byNo.set(f.faturaNo, f);
+  }
+  return [...byNo.values()];
+};
+
+const sameAmount = (a, b) => a != null && b != null && a > 0 && Math.abs(a - b) < 0.05;
+
+// folderInvoices: [{ id, tip, tarih, tesisatNo, tutar }] -> Map(id -> logoSummary)
+// Önce tutar: klasördeki tutar (KDV dahil) Logo fatura toplamıyla aynıysa o fatura (4 Aralık: aynı
+// gün aynı tesisatta iki fatura olan ayda tesisat/tür yetmiyordu); tutarla eşleşen Logo faturası
+// başka bir klasör faturasına tutarla verilmez. Sonra tesisat ve tür: elektrik ve doğalgaz tek
+// faturada olduğundan ELK ve GAZ PDF'leri aynı Logo faturasına bağlanabilir.
 export const matchLogoInvoices = (folderInvoices, body) => {
-  const logo = logoInvoices(body)
-    .map(logoSummary)
-    .filter((f) => f.faturaNo && /^\d{4}-\d{2}-\d{2}$/.test(f.tarih));
   const byDate = new Map();
-  for (const f of logo) byDate.set(f.tarih, [...(byDate.get(f.tarih) || []), f]);
+  for (const f of uniqueLogoInvoices(body)) {
+    if (f.tarih) byDate.set(f.tarih, [...(byDate.get(f.tarih) || []), f]);
+  }
   const result = new Map();
-  for (const inv of folderInvoices || []) {
+  const used = new Set();
+  const list = folderInvoices || [];
+  for (const inv of list) {
+    const ayniTutar = (byDate.get(inv.tarih) || []).filter(
+      (f) => !used.has(f.faturaNo) && sameAmount(f.toplam, inv.tutar)
+    );
+    if (ayniTutar.length !== 1) continue;
+    result.set(inv.id, ayniTutar[0]);
+    used.add(ayniTutar[0].faturaNo);
+  }
+  for (const inv of list) {
+    if (result.has(inv.id)) continue;
     const ayniGun = byDate.get(inv.tarih) || [];
     const moves = TIP_MOVES[inv.tip] || [];
-    const tipUyar = (list) => list.filter((f) => moves.some((m) => f.hareketler.has(m)));
+    const tipUyar = (items) => items.filter((f) => moves.some((m) => f.hareketler.has(m)));
     const tesisat = normTesisat(inv.tesisatNo);
     let adaylar = tesisat ? ayniGun.filter((f) => f.tesisatlar.has(tesisat)) : [];
     if (adaylar.length > 1) adaylar = tipUyar(adaylar);
     if (!adaylar.length) adaylar = tipUyar(ayniGun);
-    if (adaylar.length !== 1) continue;
-    const [f] = adaylar;
-    result.set(inv.id, { faturaNo: f.faturaNo, sonOdeme: f.sonOdeme, firmaNo: f.firmaNo });
+    if (adaylar.length === 1) result.set(inv.id, adaylar[0]);
   }
   return result;
 };
+
+// Klasörde PDF'i olmayan Logo faturasının sekmesi: tüketim faturası kendi grubuna (ör. klasörde Mart
+// elektrik PDF'i yok, 4 Aralık), diğerleri (analiz, kira...) İlave Faturalar'a.
+const logoTip = (f) => {
+  if (f.hareketler.has('ELEKTRIK')) return 'ELK';
+  if (f.hareketler.has('DOGALGAZ')) return 'GAZ';
+  if (f.hareketler.has('SU') || f.hareketler.has('ATIKSU')) return 'SUK';
+  return 'ILAVE';
+};
+
+// Klasör listesi + Logo: eşleşen faturaya faturaNo, sonOdeme, belge ve kalemler eklenir; eşleşmeyen
+// Logo faturaları ayrı satır olur (pdf: false, klasörde PDF'i yok; tip logoTip ile).
+export const withLogoInvoices = (folderInvoices, body) => {
+  const matches = matchLogoInvoices(folderInvoices, body);
+  const matchedNos = new Set([...matches.values()].map((m) => m.faturaNo));
+  const folder = folderInvoices.map((inv) => {
+    const m = matches.get(inv.id);
+    return m
+      ? {
+          ...inv,
+          faturaNo: m.faturaNo,
+          sonOdeme: inv.sonOdeme || m.sonOdeme,
+          belge: true,
+          kalemler: m.kalemler,
+        }
+      : inv;
+  });
+  const ilave = uniqueLogoInvoices(body)
+    .filter((f) => !matchedNos.has(f.faturaNo))
+    .map((f) => {
+      const tip = logoTip(f);
+      const adlar = uniq(f.kalemler.map((k) => k.aciklama));
+      return {
+        id: `L-${f.faturaNo}`,
+        tip,
+        faturaNo: f.faturaNo,
+        // İlave faturada türün yerine kalem adları yazar; tüketim faturasında grubun adı
+        aciklama:
+          tip === 'ILAVE'
+            ? adlar.slice(0, 2).join(', ') + (adlar.length > 2 ? ` +${adlar.length - 2}` : '')
+            : null,
+        donem: f.tarih ? f.tarih.slice(0, 7) : null,
+        tarih: f.tarih,
+        sonOdeme: f.sonOdeme,
+        tesisatNo: uniq(f.kalemler.map((k) => k.tesisatNo)).join(', ') || null,
+        tutar: f.toplam,
+        durum: null,
+        belge: true,
+        pdf: false,
+        kalemler: f.kalemler,
+      };
+    });
+  return { matched: matches.size, data: [...folder, ...ilave] };
+};
+
+// Firmanın fatura-rapor'unda bu fatura no var mı; varsa Logo firma no'su ile döner (belge için).
+export const findLogoInvoice = (body, faturaNo) =>
+  uniqueLogoInvoices(body).find((f) => f.faturaNo === faturaNo) || null;

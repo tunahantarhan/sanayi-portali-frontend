@@ -22,6 +22,7 @@ import {
   alertFileIdPattern,
   applicationFiles,
   atikSuCodes,
+  findLogoInvoice,
   hasAnnouncementFile,
   hasEvselAtikFile,
   hasKatiAtikFile,
@@ -43,10 +44,10 @@ import {
   mapKep,
   mapMessages,
   mapSanayiciProfile,
-  matchLogoInvoices,
   sanayiciRecords,
   unmappedConsumptionCodes,
   withKaziForms,
+  withLogoInvoices,
 } from '../src/services/erpMappers.js';
 import { loadInvoices, loadKavaleto, sendInvoicePdf, sendKavaletoPdf } from './invoiceFolder.js';
 
@@ -527,60 +528,91 @@ const MAX_EBELGE_BYTES = 10 * 1024 * 1024;
 
 // ERP'den gelen HTML portal adresinde açılır: script çalışmaz, form gönderemez, başka adrese
 // bağlanamaz (CSP sandbox); yalnızca portalin kendi sayfasındaki çerçevede gösterilebilir.
-const EBELGE_HEADERS = {
-  'Content-Security-Policy':
-    "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data: https:; font-src data:; frame-ancestors 'self'",
-  'X-Frame-Options': 'SAMEORIGIN',
-  'X-Content-Type-Options': 'nosniff',
-  'Cache-Control': 'no-store',
+// Bazı faturaların HTML'i asıl belgeyi e-fatura sunucusundan iç çerçeveyle açıyor (4 Aralık:
+// "BU E-FATURAYI GÖRÜNTÜLEYEMİYORSANIZ TIKLAYINIZ" + boş çerçeve). Belgedeki https çerçeve
+// adreslerinin kökenine izin verilir; o çerçeve de sandbox altında, script çalıştırmadan açılır.
+const frameOrigins = (html) => {
+  const origins = new Set();
+  for (const [, src] of html.matchAll(/<iframe\b[^>]*?\bsrc\s*=\s*["']?(https:\/\/[^"'\s>]+)/gi)) {
+    try {
+      origins.add(new URL(src).origin);
+    } catch {
+      // geçersiz adres: izin verilmez
+    }
+  }
+  return [...origins];
 };
 
-async function logoMatches(ctx, firm, folderInvoices) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  if (!firmaId || !folderInvoices.length) return { firmaId, matches: new Map() };
-  const body = await getErpJson(ctx, FATURA_RAPOR(firmaId));
-  return { firmaId, matches: matchLogoInvoices(folderInvoices, body) };
-}
+const ebelgeHeaders = (html) => {
+  const frames = frameOrigins(html);
+  return {
+    'Content-Security-Policy': [
+      'sandbox',
+      "default-src 'none'",
+      "style-src 'unsafe-inline'",
+      'img-src data: https:',
+      'font-src data:',
+      ...(frames.length ? [`frame-src ${frames.join(' ')}`] : []),
+      "frame-ancestors 'self'",
+    ].join('; '),
+    'X-Frame-Options': 'SAMEORIGIN',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+  };
+};
 
-// GET /api/invoices: klasör listesi + eşleşen faturalarda faturaNo, sonOdeme, belge.
+// GET /api/invoices: klasör listesi + eşleşen faturalarda faturaNo, sonOdeme, belge ve kalemler;
+// eşleşmeyen Logo faturaları tip ILAVE satırı (İlave Faturalar sekmesi). erpMappers.withLogoInvoices
 // fatura-rapor yanıt vermezse liste klasördeki haliyle döner.
 async function loadInvoicesWithLogo(ctx, firm, invoiceDir) {
   const list = await loadInvoices(invoiceDir, firm.vergiNo);
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return list;
   try {
-    const { matches } = await logoMatches(ctx, firm, list.data);
-    if (list.data.length && !matches.size) ctx.log('faturalar: fatura-rapor ile eşleşen fatura yok');
-    return {
-      ...list,
-      data: list.data.map((inv) => {
-        const m = matches.get(inv.id);
-        return m
-          ? { ...inv, faturaNo: m.faturaNo, sonOdeme: inv.sonOdeme || m.sonOdeme, belge: true }
-          : inv;
-      }),
-    };
+    const body = await getErpJson(ctx, FATURA_RAPOR(firmaId));
+    const { matched, data } = withLogoInvoices(list.data, body);
+    if (list.data.length && !matched) ctx.log('faturalar: fatura-rapor ile eşleşen fatura yok');
+    return { ...list, data };
   } catch (err) {
     ctx.log(`faturalar: fatura-rapor alınamadı, belgesiz liste döndü (${err.message})`);
     return list;
   }
 }
 
-// GET /api/invoices/{id}/belge: yalnızca firmanın klasöründeki ve fatura-rapor'unda eşleşen fatura.
-async function sendInvoiceDocument(ctx, firm, invoiceDir, id, res) {
-  const { data } = await loadInvoices(invoiceDir, firm.vergiNo);
-  const invoice = data.find((inv) => inv.id === id);
-  if (!invoice) return sendError(res, 404, 'NOT_FOUND', 'Fatura bulunamadı.');
-  const { firmaId, matches } = await logoMatches(ctx, firm, [invoice]);
-  const m = matches.get(id);
-  if (!m) return sendError(res, 404, 'NOT_FOUND', 'Faturanın belgesi bulunamadı.');
-  const path = EBELGE(firmaId, m.faturaNo, m.firmaNo || LOGO_FIRMA_NO);
-  const response = await fetchErpFile(ctx, path);
+// GET /api/invoices/logo/{faturaNo}/belge: yalnızca oturumdaki firmanın fatura-rapor'unda olan fatura.
+// Belge alınamazsa hata da çerçevede okunabilsin diye küçük bir HTML sayfası döner. JSON hata,
+// portalın genel "çerçevede gösterilmez" başlığıyla gittiği için Chrome yalnızca "refused to
+// connect" gösteriyordu (4 Aralık, iç ağdan deneme). Mesajlar sabit metindir.
+const sendDocError = (res, status, message) => {
+  res.statusCode = status;
+  for (const [name, value] of Object.entries(ebelgeHeaders(''))) res.setHeader(name, value);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.end(
+    `<!doctype html><meta charset="utf-8"><body style="margin:0;height:90vh;display:flex;align-items:center;justify-content:center;text-align:center;font:14px system-ui,sans-serif;color:#4b5563"><p>${message}<br><small>Lütfen daha sonra tekrar deneyiniz.</small></p></body>`
+  );
+};
+
+async function sendInvoiceDocument(ctx, firm, faturaNo, res) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+  let m;
+  let response;
+  try {
+    m = findLogoInvoice(await getErpJson(ctx, FATURA_RAPOR(firmaId)), faturaNo);
+    if (!m) return sendDocError(res, 404, 'Faturanın belgesi bulunamadı.');
+    response = await fetchErpFile(ctx, EBELGE(firmaId, m.faturaNo, m.firmaNo || LOGO_FIRMA_NO));
+  } catch (err) {
+    const reason = err.name === 'TimeoutError' ? 'zaman aşımı' : err.cause?.code || err.message;
+    ctx.log(`fatura-ebelge: belge alınamadı (${reason})`);
+    return sendDocError(res, 502, 'Fatura belgesi şu an alınamadı.');
+  }
   if (!response.ok) {
     ctx.log(`fatura-ebelge -> ERP ${response.status}`);
-    return sendError(res, 502, 'ERP_ERROR', `ERP ${response.status} döndü.`);
+    return sendDocError(res, 502, 'Fatura belgesi şu an alınamadı.');
   }
   const type = response.headers.get('content-type') || '';
   const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > MAX_EBELGE_BYTES) return sendError(res, 502, 'ERP_ERROR', 'Belge çok büyük.');
+  if (bytes.length > MAX_EBELGE_BYTES) return sendDocError(res, 502, 'Fatura belgesi çok büyük.');
   let html = bytes;
   let contentType = /^text\/html/i.test(type) ? type : 'text/html; charset=utf-8';
   // Servis HTML'i JSON içinde de dönebilir ({ data: "<html>..." } gibi).
@@ -588,13 +620,15 @@ async function sendInvoiceDocument(ctx, firm, invoiceDir, id, res) {
     const found = findHtml(JSON.parse(bytes.toString('utf8')));
     if (!found) {
       ctx.log('fatura-ebelge: JSON yanıtta HTML bulunamadı');
-      return sendError(res, 502, 'ERP_ERROR', 'Belge alınamadı.');
+      return sendDocError(res, 502, 'Fatura belgesi şu an alınamadı.');
     }
     html = Buffer.from(found, 'utf8');
     contentType = 'text/html; charset=utf-8';
   }
   res.statusCode = 200;
-  for (const [name, value] of Object.entries(EBELGE_HEADERS)) res.setHeader(name, value);
+  for (const [name, value] of Object.entries(ebelgeHeaders(html.toString('utf8')))) {
+    res.setHeader(name, value);
+  }
   res.setHeader('Content-Type', contentType);
   res.end(html);
 }
@@ -1359,7 +1393,7 @@ export function createErpHandler(
     const isSubmit = req.method === 'POST' && pathname === '/api/applications';
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
-    const invoiceDoc = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/belge$/.exec(pathname);
+    const invoiceDoc = invoiceDir && /^\/api\/invoices\/logo\/([A-Za-z0-9]{1,40})\/belge$/.exec(pathname);
     // Kavaleto kayıtları aynı klasördeki KAV dosyalarından (invoiceFolder.js)
     const kavaletoList = Boolean(invoiceDir) && pathname === '/api/kavaleto';
     const kavaletoPdf = invoiceDir && /^\/api\/kavaleto\/([a-f0-9]{20})\/pdf$/.exec(pathname);
@@ -1504,7 +1538,7 @@ export function createErpHandler(
       if (invoiceList || invoicePdf || invoiceDoc) {
         if (!firm?.vergiNo) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
         if (invoiceList) return sendJson(res, 200, await loadInvoicesWithLogo(ctx, firm, invoiceDir));
-        if (invoiceDoc) return await sendInvoiceDocument(ctx, firm, invoiceDir, invoiceDoc[1], res);
+        if (invoiceDoc) return await sendInvoiceDocument(ctx, firm, invoiceDoc[1], res);
         if (await sendInvoicePdf(invoiceDir, firm.vergiNo, invoicePdf[1], res)) return;
         return sendError(res, 404, 'NOT_FOUND', 'Fatura bulunamadı.');
       }

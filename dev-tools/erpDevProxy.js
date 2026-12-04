@@ -43,6 +43,7 @@ import {
   mapKep,
   mapMessages,
   mapSanayiciProfile,
+  matchLogoInvoices,
   sanayiciRecords,
   unmappedConsumptionCodes,
   withKaziForms,
@@ -514,6 +515,99 @@ async function loadConsumption(ctx, firm) {
   logNew(atikSuCodes(body), 'atık su kalemleri (kod, birim)');
   return mapConsumption(body);
 }
+
+// ---- Fatura belgesi: Logo e-belgesi ERP üzerinden (Saed Bey, 3 Aralık) ----
+// Klasördeki faturalar fatura-rapor ile eşleştirilir (erpMappers.matchLogoInvoices); eşleşen
+// faturaya fatura no, son ödeme tarihi ve belge eklenir. Belge HTML'dir (PDF'te Türkçe karakter
+// sorunu var). firma_no şimdilik hep 535 (Saed Bey, Ahmet Bey 3 Aralık); servis yanıtında gelirse o kullanılır.
+const LOGO_FIRMA_NO = '535';
+const EBELGE = (firmaId, faturaNo, firmaNo) =>
+  `/api/v1/fatura-ebelge/${firmaId}/${encodeURIComponent(faturaNo)}?firma_no=${encodeURIComponent(firmaNo)}&format=html`;
+const MAX_EBELGE_BYTES = 10 * 1024 * 1024;
+
+// ERP'den gelen HTML portal adresinde açılır: script çalışmaz, form gönderemez, başka adrese
+// bağlanamaz (CSP sandbox); yalnızca portalin kendi sayfasındaki çerçevede gösterilebilir.
+const EBELGE_HEADERS = {
+  'Content-Security-Policy':
+    "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data: https:; font-src data:; frame-ancestors 'self'",
+  'X-Frame-Options': 'SAMEORIGIN',
+  'X-Content-Type-Options': 'nosniff',
+  'Cache-Control': 'no-store',
+};
+
+async function logoMatches(ctx, firm, folderInvoices) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId || !folderInvoices.length) return { firmaId, matches: new Map() };
+  const body = await getErpJson(ctx, FATURA_RAPOR(firmaId));
+  return { firmaId, matches: matchLogoInvoices(folderInvoices, body) };
+}
+
+// GET /api/invoices: klasör listesi + eşleşen faturalarda faturaNo, sonOdeme, belge.
+// fatura-rapor yanıt vermezse liste klasördeki haliyle döner.
+async function loadInvoicesWithLogo(ctx, firm, invoiceDir) {
+  const list = await loadInvoices(invoiceDir, firm.vergiNo);
+  try {
+    const { matches } = await logoMatches(ctx, firm, list.data);
+    if (list.data.length && !matches.size) ctx.log('faturalar: fatura-rapor ile eşleşen fatura yok');
+    return {
+      ...list,
+      data: list.data.map((inv) => {
+        const m = matches.get(inv.id);
+        return m
+          ? { ...inv, faturaNo: m.faturaNo, sonOdeme: inv.sonOdeme || m.sonOdeme, belge: true }
+          : inv;
+      }),
+    };
+  } catch (err) {
+    ctx.log(`faturalar: fatura-rapor alınamadı, belgesiz liste döndü (${err.message})`);
+    return list;
+  }
+}
+
+// GET /api/invoices/{id}/belge: yalnızca firmanın klasöründeki ve fatura-rapor'unda eşleşen fatura.
+async function sendInvoiceDocument(ctx, firm, invoiceDir, id, res) {
+  const { data } = await loadInvoices(invoiceDir, firm.vergiNo);
+  const invoice = data.find((inv) => inv.id === id);
+  if (!invoice) return sendError(res, 404, 'NOT_FOUND', 'Fatura bulunamadı.');
+  const { firmaId, matches } = await logoMatches(ctx, firm, [invoice]);
+  const m = matches.get(id);
+  if (!m) return sendError(res, 404, 'NOT_FOUND', 'Faturanın belgesi bulunamadı.');
+  const path = EBELGE(firmaId, m.faturaNo, m.firmaNo || LOGO_FIRMA_NO);
+  const response = await fetchErpFile(ctx, path);
+  if (!response.ok) {
+    ctx.log(`fatura-ebelge -> ERP ${response.status}`);
+    return sendError(res, 502, 'ERP_ERROR', `ERP ${response.status} döndü.`);
+  }
+  const type = response.headers.get('content-type') || '';
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > MAX_EBELGE_BYTES) return sendError(res, 502, 'ERP_ERROR', 'Belge çok büyük.');
+  let html = bytes;
+  let contentType = /^text\/html/i.test(type) ? type : 'text/html; charset=utf-8';
+  // Servis HTML'i JSON içinde de dönebilir ({ data: "<html>..." } gibi).
+  if (/json/i.test(type)) {
+    const found = findHtml(JSON.parse(bytes.toString('utf8')));
+    if (!found) {
+      ctx.log('fatura-ebelge: JSON yanıtta HTML bulunamadı');
+      return sendError(res, 502, 'ERP_ERROR', 'Belge alınamadı.');
+    }
+    html = Buffer.from(found, 'utf8');
+    contentType = 'text/html; charset=utf-8';
+  }
+  res.statusCode = 200;
+  for (const [name, value] of Object.entries(EBELGE_HEADERS)) res.setHeader(name, value);
+  res.setHeader('Content-Type', contentType);
+  res.end(html);
+}
+
+const findHtml = (value, depth = 0) => {
+  if (typeof value === 'string') return /<\s*(html|body|div|table)\b/i.test(value) ? value : null;
+  if (!value || typeof value !== 'object' || depth > 4) return null;
+  for (const v of Object.values(value)) {
+    const found = findHtml(v, depth + 1);
+    if (found) return found;
+  }
+  return null;
+};
 
 // ---- Firma bilgisi ----
 // Yeni servis firma id ile çalışır (Saed Bey, 2 Aralık: detay servisi eski portale ait ve aynı vergi
@@ -1265,6 +1359,7 @@ export function createErpHandler(
     const isSubmit = req.method === 'POST' && pathname === '/api/applications';
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
+    const invoiceDoc = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/belge$/.exec(pathname);
     // Kavaleto kayıtları aynı klasördeki KAV dosyalarından (invoiceFolder.js)
     const kavaletoList = Boolean(invoiceDir) && pathname === '/api/kavaleto';
     const kavaletoPdf = invoiceDir && /^\/api\/kavaleto\/([a-f0-9]{20})\/pdf$/.exec(pathname);
@@ -1286,6 +1381,7 @@ export function createErpHandler(
       !katiAtikFile &&
       !invoiceList &&
       !invoicePdf &&
+      !invoiceDoc &&
       !kavaletoList &&
       !kavaletoPdf
     ) {
@@ -1405,9 +1501,10 @@ export function createErpHandler(
         if (await sendKavaletoPdf(invoiceDir, firm.vergiNo, kavaletoPdf[1], res)) return;
         return sendError(res, 404, 'NOT_FOUND', 'Kayıt bulunamadı.');
       }
-      if (invoiceList || invoicePdf) {
+      if (invoiceList || invoicePdf || invoiceDoc) {
         if (!firm?.vergiNo) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
-        if (invoiceList) return sendJson(res, 200, await loadInvoices(invoiceDir, firm.vergiNo));
+        if (invoiceList) return sendJson(res, 200, await loadInvoicesWithLogo(ctx, firm, invoiceDir));
+        if (invoiceDoc) return await sendInvoiceDocument(ctx, firm, invoiceDir, invoiceDoc[1], res);
         if (await sendInvoicePdf(invoiceDir, firm.vergiNo, invoicePdf[1], res)) return;
         return sendError(res, 404, 'NOT_FOUND', 'Fatura bulunamadı.');
       }

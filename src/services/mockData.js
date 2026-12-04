@@ -171,6 +171,8 @@ export const mockInvoices = {
     {
       id: 'f1',
       tip: 'ELK',
+      faturaNo: 'OSB2026000000101',
+      belge: true,
       donem: month(1),
       tarih: day(-20),
       sonOdeme: day(10),
@@ -191,6 +193,8 @@ export const mockInvoices = {
     {
       id: 'f3',
       tip: 'SUK',
+      faturaNo: 'OSB2026000000102',
+      belge: true,
       donem: month(1),
       tarih: day(-20),
       sonOdeme: day(10),

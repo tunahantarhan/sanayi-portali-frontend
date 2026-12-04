@@ -55,7 +55,11 @@ export const getAlerts = () =>
 
 // ---- Faturalar ----
 
-// GET /api/invoices -> { odemeAktif, data: [...] }
+// GET /api/invoices -> { odemeAktif, data: [{ id, tip, donem, tarih, sonOdeme, tesisatNo, tutar, durum,
+//   faturaNo?, belge? }] }
+//   Sunucuda liste klasördeki PDF'lerden okunur (tutar KDV dahil). Fatura, ERP fatura-rapor'daki
+//   Logo faturasıyla eşleşirse faturaNo, sonOdeme ve belge: true eklenir; belge (HTML)
+//   fileUrls.invoiceDocument ile açılır.
 export const getInvoices = () => (isMockFor('invoices') ? mockApi.getInvoices() : get('/invoices'));
 
 // ---- Başvuru & Evrak Takip ----
@@ -183,6 +187,8 @@ const fileUrl = (endpoint, path) => (isMockFor(endpoint) ? null : buildApiUrl(pa
 export const fileUrls = {
   invoicePdf: (invoiceId) =>
     isMockFor('invoices') ? null : buildApiUrl(`/invoices/${encodeURIComponent(invoiceId)}/pdf`),
+  invoiceDocument: (invoiceId) =>
+    fileUrl('invoices', `/invoices/${encodeURIComponent(invoiceId)}/belge`),
   applicationFile: (applicationId, fileId) =>
     isMockFor('applications')
       ? null

@@ -8,11 +8,14 @@ import {
   Loader2,
   X,
   Info,
+  FileText,
+  ExternalLink,
 } from 'lucide-react';
 import { getInvoices, fileUrls } from '../services/api';
 import { tenantConfig } from '../config';
 import useApi from '../hooks/useApi';
 import FileLink from '../components/ui/FileLink';
+import Modal from '../components/ui/Modal';
 import SortableTh from '../components/ui/SortableTh';
 import { ErrorState } from '../components/ui/PageState';
 import { formatCurrency, formatDate, formatPeriod, toTimestamp } from '../utils/format';
@@ -42,6 +45,7 @@ const STATUS = {
 
 const SORTERS = {
   tip: (inv) => invoiceGroup(inv.tip)?.label || inv.tip,
+  faturaNo: (inv) => inv.faturaNo || '',
   donem: (inv) => inv.donem || '',
   tesisatNo: (inv) => inv.tesisatNo || '',
   sonOdeme: (inv) => toTimestamp(inv.sonOdeme),
@@ -62,6 +66,61 @@ function StatusBadge({ status }) {
   );
 }
 
+// Faturanın Logo e-belgesi (HTML). Belge ayrı, kısıtlı bir çerçevede açılır: içindeki script
+// çalışmaz (sunucu da aynı kısıtlamayla gönderir). PDF düzelince buraya indirme düğmesi eklenecek.
+function InvoiceDocumentModal({ invoice, onClose }) {
+  const url = fileUrls.invoiceDocument(invoice.id);
+  const title = `${invoiceGroup(invoice.tip)?.label || invoice.tip} Faturası`;
+  return (
+    <Modal
+      title={title}
+      subtitle={[invoice.faturaNo, formatPeriod(invoice.donem)].filter(Boolean).join(' · ')}
+      icon={
+        <div className='flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10'>
+          <FileText className='h-5 w-5 text-brand' />
+        </div>
+      }
+      size='max-w-5xl'
+      onClose={onClose}
+      footer={
+        <>
+          {url && (
+            <a
+              href={url}
+              target='_blank'
+              rel='noopener'
+              className='inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-medium text-brand transition-colors hover:bg-brand/10'
+            >
+              <ExternalLink className='h-4 w-4' /> Yeni sekmede aç
+            </a>
+          )}
+          <button
+            type='button'
+            onClick={onClose}
+            className='rounded-xl bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800'
+          >
+            Kapat
+          </button>
+        </>
+      }
+    >
+      {url ? (
+        <iframe
+          src={url}
+          title={title}
+          sandbox=''
+          referrerPolicy='no-referrer'
+          className='h-[70vh] w-full border-0 bg-white'
+        />
+      ) : (
+        <p className='p-8 text-center text-sm text-gray-500'>
+          Demo modunda fatura belgesi gösterilmez. Canlıda faturanın e-belgesi burada açılır.
+        </p>
+      )}
+    </Modal>
+  );
+}
+
 export default function Faturalar() {
   const { data, loading, error, reload } = useApi(getInvoices);
   const invoices = useMemo(
@@ -74,6 +133,7 @@ export default function Faturalar() {
   const [selectedInvoices, setSelectedInvoices] = useState([]);
   const [sortConfig, setSortConfig] = useState({ key: 'donem', direction: 'desc' });
 
+  const [documentInvoice, setDocumentInvoice] = useState(null);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState(ALL);
   const [minAmount, setMinAmount] = useState('');
@@ -81,6 +141,8 @@ export default function Faturalar() {
 
   const hasStatus = invoices.some((inv) => inv.durum);
   const hasTesisat = invoices.some((inv) => inv.tesisatNo);
+  // Fatura no ve belge, faturanın Logo kaydıyla eşleşebildiği satırlarda gelir
+  const hasFaturaNo = invoices.some((inv) => inv.faturaNo);
   // Klasörden okunan faturalarda son ödeme tarihi yok (dosya adında bulunmuyor)
   const hasDueDate = invoices.some((inv) => inv.sonOdeme);
 
@@ -139,7 +201,12 @@ export default function Faturalar() {
     .reduce((sum, inv) => sum + (inv.tutar || 0), 0);
 
   const columnCount =
-    4 + (paymentEnabled ? 1 : 0) + (hasStatus ? 1 : 0) + (hasTesisat ? 1 : 0) + (hasDueDate ? 1 : 0);
+    4 +
+    (paymentEnabled ? 1 : 0) +
+    (hasStatus ? 1 : 0) +
+    (hasTesisat ? 1 : 0) +
+    (hasDueDate ? 1 : 0) +
+    (hasFaturaNo ? 1 : 0);
 
   return (
     <div className='relative mx-auto max-w-7xl pb-24'>
@@ -291,6 +358,7 @@ export default function Faturalar() {
                     </th>
                   )}
                   <SortableTh sortConfig={sortConfig} onSort={handleSort} k='tip'>Fatura Türü</SortableTh>
+                  {hasFaturaNo && <SortableTh sortConfig={sortConfig} onSort={handleSort} k='faturaNo'>Fatura No</SortableTh>}
                   <SortableTh sortConfig={sortConfig} onSort={handleSort} k='donem'>Dönem</SortableTh>
                   {hasTesisat && <SortableTh sortConfig={sortConfig} onSort={handleSort} k='tesisatNo'>Tesisat No</SortableTh>}
                   {hasDueDate && <SortableTh sortConfig={sortConfig} onSort={handleSort} k='sonOdeme'>Son Ödeme</SortableTh>}
@@ -346,6 +414,11 @@ export default function Faturalar() {
                         <td className='whitespace-nowrap px-6 py-4 text-sm font-medium text-gray-900'>
                           {invoiceGroup(invoice.tip)?.label || invoice.tip}
                         </td>
+                        {hasFaturaNo && (
+                          <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
+                            {invoice.faturaNo || '—'}
+                          </td>
+                        )}
                         <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
                           {formatPeriod(invoice.donem)}
                         </td>
@@ -368,11 +441,23 @@ export default function Faturalar() {
                           {formatCurrency(invoice.tutar)}
                         </td>
                         <td className='whitespace-nowrap px-6 py-4 text-right text-sm'>
-                          <FileLink
-                            url={fileUrls.invoicePdf(invoice.id)}
-                            label='EK'
-                            fileName={`${invoice.tip}_${invoice.donem}${invoice.tesisatNo ? `_${invoice.tesisatNo}` : ''}.pdf`}
-                          />
+                          <div className='inline-flex items-center gap-4'>
+                            {invoice.belge && (
+                              <button
+                                type='button'
+                                onClick={() => setDocumentInvoice(invoice)}
+                                className='inline-flex items-center gap-1.5 font-medium text-brand transition-colors hover:text-brand-dark'
+                              >
+                                <FileText className='h-4 w-4 shrink-0' />
+                                Görüntüle
+                              </button>
+                            )}
+                            <FileLink
+                              url={fileUrls.invoicePdf(invoice.id)}
+                              label='EK'
+                              fileName={`${invoice.tip}_${invoice.donem}${invoice.tesisatNo ? `_${invoice.tesisatNo}` : ''}.pdf`}
+                            />
+                          </div>
                         </td>
                       </tr>
                     );
@@ -384,6 +469,10 @@ export default function Faturalar() {
         )}
         <Pagination pagination={invoicePages} />
       </div>
+
+      {documentInvoice && (
+        <InvoiceDocumentModal invoice={documentInvoice} onClose={() => setDocumentInvoice(null)} />
+      )}
 
       {/* Toplu ödeme çubuğu (yalnızca ödeme açıkken) */}
       {paymentEnabled && (

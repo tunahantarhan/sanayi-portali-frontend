@@ -823,3 +823,62 @@ export const mapConsumption = (body, now = new Date()) => {
   return { turler };
 };
 
+// ---- Klasördeki faturaların Logo faturasıyla eşleşmesi (fatura belgesi için) ----
+// Klasördeki PDF adında fatura no yok; fatura-rapor'da var. Eşleşme: aynı fatura tarihi ve aynı
+// tesisat no. Birden fazla aday kalırsa fatura tipinin hareket türüyle ayrılır; yine de tek fatura
+// bulunamazsa eşleşme yapılmaz (yanlış faturanın belgesi açılmasın). Tutar klasörden (KDV dahil) kalır.
+const TIP_MOVES = {
+  ELK: ['ELEKTRIK'],
+  GAZ: ['DOGALGAZ'],
+  SUK: ['SU'],
+  ART: ['ATIKSU'],
+  YON: ['YONETIM'],
+  COP: ['COP', 'KATIATIK'],
+};
+const normTesisat = (v) =>
+  String(v ?? '')
+    .replace(/\s+/g, '')
+    .toUpperCase();
+
+const logoSummary = (f) => {
+  const satirlar = field(f, 'SATIRLAR') || [];
+  const ilk = (name) => satirlar.map((s) => field(s, name)).find(Boolean) || null;
+  const firmaNo = field(f, 'FIRMANO') ?? field(f, 'FIRMA_NO');
+  return {
+    faturaNo: String(field(f, 'FATURANO') || '').trim(),
+    tarih: String(field(f, 'ISLEMTARIHI') || '').slice(0, 10),
+    tesisatlar: new Set(satirlar.map((s) => normTesisat(field(s, 'TESISATNO'))).filter(Boolean)),
+    hareketler: new Set(
+      satirlar.map((s) =>
+        String(field(s, 'HAREKETTURU') || '')
+          .trim()
+          .toUpperCase()
+      )
+    ),
+    sonOdeme: String(ilk('SONODEMETARIHI') || ilk('VADETARIHI') || '').slice(0, 10) || null,
+    firmaNo: firmaNo == null || firmaNo === '' ? null : String(firmaNo).trim(),
+  };
+};
+
+// folderInvoices: [{ id, tip, tarih, tesisatNo }] -> Map(id -> { faturaNo, sonOdeme, firmaNo })
+export const matchLogoInvoices = (folderInvoices, body) => {
+  const logo = logoInvoices(body)
+    .map(logoSummary)
+    .filter((f) => f.faturaNo && /^\d{4}-\d{2}-\d{2}$/.test(f.tarih));
+  const byDate = new Map();
+  for (const f of logo) byDate.set(f.tarih, [...(byDate.get(f.tarih) || []), f]);
+  const result = new Map();
+  for (const inv of folderInvoices || []) {
+    const ayniGun = byDate.get(inv.tarih) || [];
+    const moves = TIP_MOVES[inv.tip] || [];
+    const tipUyar = (list) => list.filter((f) => moves.some((m) => f.hareketler.has(m)));
+    const tesisat = normTesisat(inv.tesisatNo);
+    let adaylar = tesisat ? ayniGun.filter((f) => f.tesisatlar.has(tesisat)) : [];
+    if (adaylar.length > 1) adaylar = tipUyar(adaylar);
+    if (!adaylar.length) adaylar = tipUyar(ayniGun);
+    if (adaylar.length !== 1) continue;
+    const [f] = adaylar;
+    result.set(inv.id, { faturaNo: f.faturaNo, sonOdeme: f.sonOdeme, firmaNo: f.firmaNo });
+  }
+  return result;
+};

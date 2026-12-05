@@ -11,6 +11,7 @@ import {
   FileText,
   ExternalLink,
   ChevronRight,
+  Printer,
 } from 'lucide-react';
 import { getInvoices, fileUrls } from '../services/api';
 import { tenantConfig } from '../config';
@@ -108,6 +109,17 @@ function InvoiceDocumentModal({ invoice, onClose }) {
               <ExternalLink className='h-4 w-4' /> Yeni sekmede aç
             </a>
           )}
+          {url && (
+            // Belge kısıtlı çerçevede olduğundan içinden yazdırılamaz; yazdırma sürümü yeni sekmede açılır
+            <a
+              href={`${url}?yazdir=1`}
+              target='_blank'
+              rel='noopener'
+              className='inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-medium text-brand transition-colors hover:bg-brand/10'
+            >
+              <Printer className='h-4 w-4' /> Yazdır
+            </a>
+          )}
           <button
             type='button'
             onClick={onClose}
@@ -145,39 +157,28 @@ function InvoiceDocumentModal({ invoice, onClose }) {
   );
 }
 
-// Faturanın Logo kalemleri (akordeon içinde)
-function InvoiceItems({ items }) {
-  const hasTesisat = items.some((k) => k.tesisatNo);
-  return (
-    <div className='overflow-x-auto rounded-xl border border-gray-200 bg-white'>
-      <table className='min-w-full text-sm'>
-        <thead className='bg-gray-50 text-xs text-gray-500'>
-          <tr>
-            <th className='px-4 py-2 text-left font-medium'>Hizmet</th>
-            {hasTesisat && <th className='px-4 py-2 text-left font-medium'>Tesisat No</th>}
-            <th className='px-4 py-2 text-right font-medium'>Miktar</th>
-            <th className='px-4 py-2 text-right font-medium'>Tutar (KDV dahil)</th>
-          </tr>
-        </thead>
-        <tbody className='divide-y divide-gray-100'>
-          {items.map((k, i) => (
-            <tr key={i}>
-              <td className='px-4 py-2 text-gray-800'>{k.aciklama}</td>
-              {hasTesisat && <td className='px-4 py-2 text-gray-500'>{k.tesisatNo || '—'}</td>}
-              <td className='whitespace-nowrap px-4 py-2 text-right text-gray-500'>
-                {k.miktar != null && k.birim
-                  ? `${formatNumber(k.miktar, Number.isInteger(k.miktar) ? 0 : 2)} ${k.birim}`
-                  : '—'}
-              </td>
-              <td className='whitespace-nowrap px-4 py-2 text-right font-medium text-gray-900'>
-                {logoAmount(k.tutar)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+// Faturanın Logo kalemleri: akordeon açılınca ana tablonun sütunlarına hizalı satırlar (Ahmet Bey,
+// 4 Aralık: ayrı tablo sütunları kaydırıyordu). Miktar, kalem adının altında yazar.
+function InvoiceItemRows({ items, cols }) {
+  return items.map((k, i) => (
+    <tr key={i} className={`bg-gray-50/70 text-sm ${i === items.length - 1 ? 'border-b border-gray-200' : ''}`}>
+      {cols.payment && <td />}
+      <td className='py-2.5 pl-14 pr-6 text-gray-700'>
+        {k.aciklama}
+        {k.miktar != null && k.birim && (
+          <span className='block text-xs text-gray-400'>
+            {formatNumber(k.miktar, Number.isInteger(k.miktar) ? 0 : 2)} {k.birim}
+          </span>
+        )}
+      </td>
+      <td />
+      {cols.tesisat && <td className='px-6 py-2.5 text-gray-500'>{k.tesisatNo || ''}</td>}
+      {cols.dueDate && <td />}
+      {cols.status && <td />}
+      <td className='whitespace-nowrap px-6 py-2.5 text-right text-gray-700'>{logoAmount(k.tutar)}</td>
+      <td />
+    </tr>
+  ));
 }
 
 export default function Faturalar() {
@@ -382,7 +383,7 @@ export default function Faturalar() {
           <Info className='mt-0.5 h-4 w-4 shrink-0 text-brand' />
           <p>
             Faturanın kalemlerini (yönetim aidatı, taşıma bedeli, vergiler vb.) görmek için satıra,
-            faturanın tamamını görmek için fatura numarasına tıklayın.
+            faturanın tamamını görmek için fatura numarasına tıklayın. Kalem tutarları KDV dahildir.
             {activeTab === 'ilave' &&
               ' Bu sekmede tüketim faturaları dışında kesilen faturalar (analiz, hizmet bedelleri vb.) listelenir.'}
           </p>
@@ -550,11 +551,15 @@ export default function Faturalar() {
                           </td>
                         </tr>
                         {isOpen && (
-                          <tr className='bg-gray-50/60'>
-                            <td colSpan={columnCount} className='px-6 pb-4 pt-1'>
-                              <InvoiceItems items={invoice.kalemler} />
-                            </td>
-                          </tr>
+                          <InvoiceItemRows
+                            items={invoice.kalemler}
+                            cols={{
+                              payment: paymentEnabled,
+                              tesisat: hasTesisat,
+                              dueDate: hasDueDate,
+                              status: hasStatus,
+                            }}
+                          />
                         )}
                       </Fragment>
                     );

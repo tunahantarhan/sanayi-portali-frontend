@@ -543,12 +543,15 @@ const frameOrigins = (html) => {
   return [...origins];
 };
 
-const ebelgeHeaders = (html) => {
+// printNonce: yazdırma sürümünde yalnızca portalın eklediği tek script (window.print) çalışır;
+// belgenin kendi scriptleri yine engellenir.
+const ebelgeHeaders = (html, printNonce) => {
   const frames = frameOrigins(html);
   return {
     'Content-Security-Policy': [
-      'sandbox',
+      printNonce ? 'sandbox allow-scripts allow-modals' : 'sandbox',
       "default-src 'none'",
+      ...(printNonce ? [`script-src 'nonce-${printNonce}'`] : []),
       "style-src 'unsafe-inline'",
       'img-src data: https:',
       'font-src data:',
@@ -592,7 +595,8 @@ const sendDocError = (res, status, message) => {
   );
 };
 
-async function sendInvoiceDocument(ctx, firm, faturaNo, res) {
+// print: ?yazdir=1, belge yeni sekmede açılınca yazdırma penceresi açılır (Saed Bey, 4 Aralık).
+async function sendInvoiceDocument(ctx, firm, faturaNo, res, print = false) {
   const firmaId = firmaIdFor(ctx, firm, 'evrak');
   if (!firmaId) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
   let m;
@@ -625,8 +629,13 @@ async function sendInvoiceDocument(ctx, firm, faturaNo, res) {
     html = Buffer.from(found, 'utf8');
     contentType = 'text/html; charset=utf-8';
   }
+  const nonce = print ? randomUUID().replace(/-/g, '') : null;
+  if (nonce) {
+    const script = `<script nonce="${nonce}">addEventListener('load',()=>setTimeout(()=>print(),300))</script>`;
+    html = Buffer.concat([html, Buffer.from(script, 'utf8')]);
+  }
   res.statusCode = 200;
-  for (const [name, value] of Object.entries(ebelgeHeaders(html.toString('utf8')))) {
+  for (const [name, value] of Object.entries(ebelgeHeaders(html.toString('utf8'), nonce))) {
     res.setHeader(name, value);
   }
   res.setHeader('Content-Type', contentType);
@@ -1538,7 +1547,10 @@ export function createErpHandler(
       if (invoiceList || invoicePdf || invoiceDoc) {
         if (!firm?.vergiNo) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
         if (invoiceList) return sendJson(res, 200, await loadInvoicesWithLogo(ctx, firm, invoiceDir));
-        if (invoiceDoc) return await sendInvoiceDocument(ctx, firm, invoiceDoc[1], res);
+        if (invoiceDoc) {
+          const print = new URLSearchParams((req.url || '').split('?')[1]).get('yazdir') === '1';
+          return await sendInvoiceDocument(ctx, firm, invoiceDoc[1], res, print);
+        }
         if (await sendInvoicePdf(invoiceDir, firm.vergiNo, invoicePdf[1], res)) return;
         return sendError(res, 404, 'NOT_FOUND', 'Fatura bulunamadı.');
       }

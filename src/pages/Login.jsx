@@ -7,6 +7,7 @@ import {
   AlertCircle,
   Loader2,
   ArrowLeft,
+  CheckCircle2,
   Phone,
   Mail,
 } from 'lucide-react';
@@ -15,7 +16,10 @@ import { tenantConfig } from '../config';
 import { useAuth } from '../auth/AuthContext';
 import { login, verifyCode, resendCode } from '../services/api';
 import { isMockFor } from '../services/http';
+import ForgotPassword from '../components/ForgotPassword';
 import Modal from '../components/ui/Modal';
+
+const PASSWORD_RESET = tenantConfig.features.passwordReset;
 
 const formatTime = (seconds) => {
   const m = Math.floor(seconds / 60)
@@ -44,6 +48,7 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [showForgot, setShowForgot] = useState(false);
+  const [notice, setNotice] = useState('');
 
   // Süreler kodun gönderildiği andan hesaplanır (sekme arka plandayken de doğru kalır)
   useEffect(() => {
@@ -73,6 +78,7 @@ export default function Login() {
   const handleFirstStepSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setNotice('');
     setSubmitting(true);
     try {
       const info = await login(taxNumber, password);
@@ -151,7 +157,38 @@ export default function Login() {
             </div>
           )}
 
-          {step === 1 ? (
+          {notice && (
+            <div
+              role='status'
+              className='mb-6 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800'
+            >
+              <CheckCircle2 className='mt-0.5 h-4 w-4 shrink-0' />
+              <span>{notice}</span>
+            </div>
+          )}
+
+          {showForgot && PASSWORD_RESET ? (
+            <ForgotPassword
+              initialVergiNo={taxNumber}
+              onError={setError}
+              onCancel={() => {
+                setError('');
+                setShowForgot(false);
+              }}
+              onDone={(vergiNo, yeniSifre) => {
+                setError('');
+                setShowForgot(false);
+                setTaxNumber(vergiNo);
+                setPassword(yeniSifre || '');
+                setStep(1);
+                setNotice(
+                  yeniSifre
+                    ? 'Şifreniz yenilendi. Giriş Yap ile devam ediniz.'
+                    : 'Yeni şifreniz e-posta adresinize gönderildi. Bu şifreyle giriş yapabilirsiniz.'
+                );
+              }}
+            />
+          ) : step === 1 ? (
             <form onSubmit={handleFirstStepSubmit} className='space-y-6'>
               <div>
                 <label htmlFor='vergiNo' className='mb-1 block text-sm font-medium text-gray-700'>
@@ -195,7 +232,11 @@ export default function Login() {
                 <div className='mt-2 text-right'>
                   <button
                     type='button'
-                    onClick={() => setShowForgot(true)}
+                    onClick={() => {
+                      setError('');
+                      setNotice('');
+                      setShowForgot(true);
+                    }}
                     className='text-sm font-medium text-brand hover:underline'
                   >
                     Şifremi Unuttum
@@ -303,8 +344,7 @@ export default function Login() {
           )}
         </div>
       </div>
-
-      {showForgot && (
+      {showForgot && !PASSWORD_RESET && (
         <Modal
           title='Şifremi Unuttum'
           subtitle='Şifre talebi ve yenileme'

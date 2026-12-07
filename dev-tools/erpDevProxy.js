@@ -82,6 +82,13 @@ const ATTEMPT_LIMITS = {
   login: { max: 10, windowMs: 5 * 60 * 1000 },
   code: { max: 10, windowMs: 5 * 60 * 1000 },
   ipLoginFail: { max: 20, windowMs: 15 * 60 * 1000 },
+  // Şifremi unuttum: aynı firmaya 15 dakikada en fazla 3 kod e-postası, 5 yenileme denemesi.
+  // IP sınırı açıksa bir adres 15 dakikada en fazla 10 kod isteyebilir (farklı vergi numaraları).
+  forgot: { max: 3, windowMs: 15 * 60 * 1000 },
+  reset: { max: 5, windowMs: 15 * 60 * 1000 },
+  ipForgot: { max: 10, windowMs: 15 * 60 * 1000 },
+  // Şifre değiştirme: oturum başına değil firma başına 15 dakikada 5 deneme (mevcut şifre tahmini).
+  changePassword: { max: 5, windowMs: 15 * 60 * 1000 },
 };
 
 // "<tür>:<vergiNo veya IP>" -> { count, until, logged }
@@ -1005,6 +1012,54 @@ const codeLocked = (res) =>
     'Kod çok fazla kez hatalı girildi. Süre dolunca yeni kod isteyiniz.'
   );
 
+// Şifremi unuttum (Saed Bey, 7 Aralık): POST /api/v1/portal-auth/forgot-password { vergi_no } kayıtlı
+// e-postaya ve SMS ile kod gönderir, şifre değişmez; yeni kod için ERP 3 dakika bekletir (429).
+// POST /api/v1/portal-auth/reset-password { vergi_no, code } kod doğruysa 200 { data: { password,
+// mail_ok } } döner ve yeni şifreyi e-postayla gönderir; kod yanlışsa 422 "Doğrulama kodu geçersiz".
+// Şifre değiştirme: POST /api/v1/portal-auth/change-password (giriş token'ıyla, Bearer) { current_password,
+// new_password, new_password_confirmation }.
+// ERP'nin durum kodu, mesajı ve yanıt alan adları loga yazılır (değerler ve şifre yazılmaz). Kod
+// süresi bilinmiyor, ekranda 15 dk varsayılır.
+const RESET_CODE_SEC = 15 * 60;
+const MIN_PASSWORD_LENGTH = 8; // giriş formu da en az 8 karakter istiyor
+
+async function callPasswordErp(ctx, action, body, { withBody = false } = {}) {
+  let result;
+  try {
+    result = await callErp(ctx, `/api/v1/portal-auth/${action}`, {
+      method: 'POST',
+      body,
+      timeoutMs: REQUEST_CODE_TIMEOUT_MS,
+    });
+  } catch (err) {
+    if (err.name !== 'TimeoutError') throw err;
+    ctx.log(`${action} -> ${REQUEST_CODE_TIMEOUT_MS / 1000} sn içinde yanıt yok`);
+    return null;
+  }
+  const { status, body: resBody } = result;
+  const detail =
+    resBody?.message || resBody?.error?.message || resBody?.data?.message || resBody?.yanitMetni;
+  const fields = resBody?.errors && typeof resBody.errors === 'object' ? Object.keys(resBody.errors) : [];
+  // Yanıtın alan adları (değerleri değil) da yazılır; yeni şifrenin hangi alanda döndüğü buradan
+  // anlaşılır. Şifre değerleri hiçbir zaman loga yazılmaz.
+  const keysOf = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.keys(o) : []);
+  const shape = [...keysOf(resBody), ...keysOf(resBody?.data).map((k) => `data.${k}`)];
+  ctx.log(
+    `${action} -> ERP ${status}${detail ? `: ${String(detail).slice(0, 300)}` : ''}${
+      fields.length ? ` (hatalı alanlar: ${fields.join(', ')})` : ''
+    }${shape.length ? ` [yanıt: ${shape.join(', ')}]` : ''}`
+  );
+  return withBody ? result : status;
+}
+
+// reset-password yanıtındaki yeni şifre (data.password) giriş formunu doldurmak için alınır. Dönmezse
+// kullanıcı şifreyi e-postadan girer.
+const NEW_PASSWORD_FIELDS = ['new_password', 'yeni_sifre', 'password', 'sifre'];
+const newPasswordOf = (body) =>
+  [body?.data, body]
+    .flatMap((o) => NEW_PASSWORD_FIELDS.map((f) => o?.[f]))
+    .find((v) => typeof v === 'string' && v.length > 0) || null;
+
 const authRoutes = {
   // { vergiNo, sifre } -> { kanal, hedef, gecerlilikSn, yeniKodSn }
   async 'POST /api/auth/login'(ctx, req, res) {
@@ -1110,6 +1165,121 @@ const authRoutes = {
       { firma: firmPayload(session) },
       { 'Set-Cookie': setCookie(ctx, s.sid, expiresIn) }
     );
+  },
+
+  // Şifremi unuttum, 1. adım: { vergiNo } -> 200 { gecerlilikSn }
+  // ERP kayıtlı e-postaya kod gönderir; şifre bu adımda değişmez, eski şifre çalışmaya devam eder.
+  // Vergi numarası kayıtlı olsun olmasın aynı yanıt döner (hesap var/yok sızdırılmaz).
+  async 'POST /api/auth/forgot'(ctx, req, res) {
+    if (!ctx.passwordReset) return sendError(res, 404, 'NOT_FOUND', 'Bulunamadı.');
+    const { vergiNo: rawVergiNo } = await readBody(req);
+    const vergiNo = String(rawVergiNo ?? '');
+    if (!/^\d{10,11}$/.test(vergiNo)) {
+      return sendError(res, 400, 'INVALID_VERGI_NO', 'Geçerli bir vergi numarası giriniz.');
+    }
+    const clientAddress = ctx.ipLimit ? clientIp(ctx, req) : null;
+    const ip = clientAddress && !ctx.ipLimitExempt.has(clientAddress) ? clientAddress : null;
+    const waitSec =
+      (ip && takeAttempt(ctx, 'ipForgot', ip, `IP ${ip}`)) ||
+      takeAttempt(ctx, 'forgot', vergiNo, `vergi no ...${vergiNo.slice(-4)}`);
+    if (waitSec) return tooManyAttempts(res, waitSec);
+    const status = await callPasswordErp(ctx, 'forgot-password', { vergi_no: vergiNo });
+    // ERP yeni kod için 3 dakika bekletiyor (7 Aralık).
+    if (status === 429) {
+      return sendError(
+        res,
+        429,
+        'OTP_TOO_EARLY',
+        'Yeni kod istemek için lütfen 3 dakika bekleyiniz. Son gelen kodu kullanabilirsiniz.'
+      );
+    }
+    // Zaman aşımında kod gitmiş olabilir; kayıtsız vergi numarası (4xx) da başarılı görünür.
+    if (status !== null && status >= 500) {
+      return sendError(res, 502, 'ERP_ERROR', 'Kod gönderilemedi. Lütfen tekrar deneyiniz.');
+    }
+    return sendJson(res, 200, { gecerlilikSn: RESET_CODE_SEC });
+  },
+
+  // Şifremi unuttum, 2. adım: { vergiNo, kod } -> 200 { yeniSifre | null }
+  // Şifre ancak e-postadaki kod doğru girilince değişir; yeni şifreyi ERP e-postayla gönderir.
+  // Başarılı olunca firmanın açık portal oturumları kapatılır.
+  async 'POST /api/auth/reset'(ctx, req, res) {
+    if (!ctx.passwordReset) return sendError(res, 404, 'NOT_FOUND', 'Bulunamadı.');
+    const { vergiNo: rawVergiNo, kod } = await readBody(req);
+    const vergiNo = String(rawVergiNo ?? '');
+    const code = String(kod ?? '').trim();
+    if (!/^\d{10,11}$/.test(vergiNo) || !/^[0-9A-Za-z]{4,12}$/.test(code)) {
+      return sendError(res, 401, 'RESET_CODE_INVALID', 'Kod hatalı veya süresi dolmuş.');
+    }
+    const waitSec = takeAttempt(ctx, 'reset', vergiNo, `vergi no ...${vergiNo.slice(-4)}`);
+    if (waitSec) return tooManyAttempts(res, waitSec);
+    const result = await callPasswordErp(
+      ctx,
+      'reset-password',
+      { vergi_no: vergiNo, code },
+      { withBody: true }
+    );
+    const status = result?.status ?? null;
+    if (status === null || status >= 500) {
+      return sendError(res, 502, 'ERP_ERROR', 'Şifre yenilenemedi. Lütfen tekrar deneyiniz.');
+    }
+    if (status === 429) return tooManyAttempts(res, 60);
+    if (!isOk(status)) {
+      return sendError(res, 401, 'RESET_CODE_INVALID', 'Kod hatalı veya süresi dolmuş.');
+    }
+    clearAttempts(vergiNo, ['login', 'code', 'forgot', 'reset']);
+    for (const [sid, session] of sessions) {
+      if (session.vergiNo === vergiNo) sessions.delete(sid);
+    }
+    ctx.log(`şifre yenilendi (vergi no ...${vergiNo.slice(-4)})`);
+    return sendJson(res, 200, { yeniSifre: newPasswordOf(result.body) });
+  },
+
+  // Şifre değiştirme: { mevcutSifre, yeniSifre } -> 204. Yalnızca giriş yapmış firma; ERP'ye oturumun
+  // token'ıyla gidilir, firma token'dan belirlenir. Hatalar 401 dönmez (401 portalden çıkış yaptırır).
+  async 'POST /api/auth/change-password'(ctx, req, res) {
+    const s = getSession(req);
+    if (!s?.token) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+    const { mevcutSifre, yeniSifre } = await readBody(req);
+    const current = String(mevcutSifre ?? '');
+    const password = String(yeniSifre ?? '');
+    if (!current) {
+      return sendError(res, 400, 'CURRENT_PASSWORD_INVALID', 'Mevcut şifrenizi giriniz.');
+    }
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      return sendError(
+        res,
+        400,
+        'WEAK_PASSWORD',
+        `Yeni şifre en az ${MIN_PASSWORD_LENGTH} karakter olmalıdır.`
+      );
+    }
+    const label = `vergi no ...${s.vergiNo.slice(-4)}`;
+    const waitSec = takeAttempt(ctx, 'changePassword', s.vergiNo, label);
+    if (waitSec) return tooManyAttempts(res, waitSec);
+    const result = await callPasswordErp(
+      { ...ctx, authHeader: `Bearer ${s.token}` },
+      'change-password',
+      { current_password: current, new_password: password, new_password_confirmation: password },
+      { withBody: true }
+    );
+    const status = result?.status ?? null;
+    if (status === null || status >= 500) {
+      return sendError(res, 502, 'ERP_ERROR', 'Şifre değiştirilemedi. Lütfen tekrar deneyiniz.');
+    }
+    if (status === 429) return tooManyAttempts(res, 60);
+    if (!isOk(status)) {
+      // Doğrulama hatası yeni şifre alanındaysa kural mesajı gösterilir, diğerleri mevcut şifre hatasıdır.
+      const passwordError = [result.body?.errors?.new_password].flat().find(Boolean);
+      if (status === 422 && passwordError) {
+        return sendError(res, 400, 'WEAK_PASSWORD', `Yeni şifre kabul edilmedi: ${passwordError}`);
+      }
+      return sendError(res, 400, 'CURRENT_PASSWORD_INVALID', 'Mevcut şifreniz hatalı.');
+    }
+    clearAttempts(s.vergiNo, ['changePassword']);
+    ctx.log(`şifre değiştirildi (${label})`);
+    res.statusCode = 204;
+    res.end();
   },
 
   async 'GET /api/auth/me'(ctx, req, res) {
@@ -1491,6 +1661,8 @@ export function createErpHandler(
     secureCookie: (env.PORTAL_COOKIE_SECURE || '').trim() === 'true',
     // Sunucuda istekler IIS üzerinden gelir; istemci adresi X-Forwarded-For'dan okunur.
     behindIis: server,
+    // Şifremi unuttum uçları (varsayılan kapalı).
+    passwordReset: (env.PORTAL_PASSWORD_RESET || '').trim() === 'true',
     // Giriş IP sınırı (varsayılan kapalı)
     ipLimit: (env.PORTAL_IP_LIMIT || '').trim() === 'true',
     // IP sınırından muaf adresler (virgülle; OSB'nin firmalara verdiği internetin dış IP'leri).

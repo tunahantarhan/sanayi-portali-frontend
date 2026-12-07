@@ -21,6 +21,7 @@ import {
   Trash2,
   Recycle,
   FileCheck,
+  KeyRound,
 } from 'lucide-react';
 import { tenantConfig } from '../config';
 import { useAuth } from '../auth/AuthContext';
@@ -30,6 +31,7 @@ import { formatRelative } from '../utils/format';
 import { visibleMenu, isPathHidden } from '../utils/availability';
 import { LoadingState, EmptyState } from './ui/PageState';
 import QuickSearch from './QuickSearch';
+import ChangePasswordModal from './ChangePasswordModal';
 
 const firmaLogo = tenantConfig.logo;
 
@@ -48,6 +50,8 @@ const MENU_ICONS = {
   permit: FileCheck,
 };
 
+const PASSWORD_CHANGE = tenantConfig.features.passwordChange;
+
 // Bildirim servisi bağlanmadan gerçek veriyle çalışan sürümde zil gösterilmez
 const SHOW_NOTIFICATIONS = !isUnavailable('notifications');
 
@@ -63,6 +67,7 @@ export default function Layout() {
   const [isMobile, setIsMobile] = useState(false);
   
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isMobileProfileOpen, setIsMobileProfileOpen] = useState(false);
   const [isMobileNotifOpen, setIsMobileNotifOpen] = useState(false);
@@ -303,6 +308,18 @@ export default function Layout() {
               <User className="mr-2.5 h-4 w-4" />
               Profil
             </NavLink>
+            {PASSWORD_CHANGE && (
+              <button
+                onClick={() => {
+                  setIsMobileProfileOpen(false);
+                  setIsChangePasswordOpen(true);
+                }}
+                className="flex items-center w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 hover:text-brand transition-colors"
+              >
+                <KeyRound className="mr-2.5 h-4 w-4" />
+                Şifre Değiştir
+              </button>
+            )}
             <button 
               onClick={handleLogout}
               className="flex items-center w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors"
@@ -537,6 +554,18 @@ export default function Layout() {
                   <User className="mr-2.5 h-4 w-4" />
                   Profil
                 </NavLink>
+                {PASSWORD_CHANGE && (
+                  <button
+                    onClick={() => {
+                      setIsProfileDropdownOpen(false);
+                      setIsChangePasswordOpen(true);
+                    }}
+                    className="flex items-center w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 hover:text-brand transition-colors"
+                  >
+                    <KeyRound className="mr-2.5 h-4 w-4" />
+                    Şifre Değiştir
+                  </button>
+                )}
                 <button 
                   onClick={handleLogout}
                   className="flex items-center w-full px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors"
@@ -582,6 +611,9 @@ export default function Layout() {
           </footer>
         </div>
       </main>
+      {isChangePasswordOpen && (
+        <ChangePasswordModal onClose={() => setIsChangePasswordOpen(false)} />
+      )}
     </div>
   );
 }

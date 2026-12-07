@@ -30,6 +30,12 @@ export const tenantConfig = {
     // Sanal POS anlaşması gelene kadar kapalı. Açılınca faturalarda seçim ve toplu ödeme görünür.
     // Backend `odemeAktif` gönderirse o değer önceliklidir.
     payment: false,
+    // Şifremi unuttum: kod e-postaya gider, kod doğruysa ERP yeni şifreyi e-postalar. 7 Aralık'taki
+    // yanlış kodla şifre yenileme hatasını Saed Bey düzeltti. Kapalıyken "Şifremi Unuttum" OSB
+    // iletişim bilgisini gösterir. Ara katmanda da PORTAL_PASSWORD_RESET=true gerekir.
+    passwordReset: true,
+    // Profil menüsünde "Şifre Değiştir" (ERP change-password). Yayın Ahmet Bey'in onayıyla (7 Aralık).
+    passwordChange: true,
   },
 
   // Uyarı eşikleri (gün). Bitişine bu kadar gün kalan teminat ve izinler uyarı olarak gösterilir.

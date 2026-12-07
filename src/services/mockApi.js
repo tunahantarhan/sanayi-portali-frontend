@@ -100,6 +100,32 @@ export const mockApi = {
     return delay({ kanal: 'sms', hedef: '+90 5** *** ** 12', ...otpTimes() }, 500);
   },
 
+  async forgotPassword({ vergiNo }) {
+    if (!/^\d{10,11}$/.test(vergiNo)) {
+      return fail('Geçerli bir vergi numarası giriniz.', 400, 'INVALID_VERGI_NO');
+    }
+    return delay({ gecerlilikSn: 15 * 60 }, 600);
+  },
+
+  // Demo: "000000" hatalı kod senaryosunu gösterir.
+  async resetPassword({ kod }) {
+    if (!kod || kod === '000000') {
+      return fail('Kod hatalı veya süresi dolmuş.', 401, 'RESET_CODE_INVALID');
+    }
+    return delay({ yeniSifre: 'Demo1234' }, 500);
+  },
+
+  // Demo: "00000000" hatalı mevcut şifre senaryosunu gösterir.
+  async changePassword({ mevcutSifre, yeniSifre }) {
+    if (!mevcutSifre || mevcutSifre === '00000000') {
+      return fail('Mevcut şifreniz hatalı.', 400, 'CURRENT_PASSWORD_INVALID');
+    }
+    if (!yeniSifre || yeniSifre.length < 8) {
+      return fail('Yeni şifre en az 8 karakter olmalıdır.', 400, 'WEAK_PASSWORD');
+    }
+    return delay(null, 500);
+  },
+
   async logout() {
     storage.set(null);
     return delay(null, 100);

@@ -33,6 +33,30 @@ export const verifyCode = (kod) =>
 export const resendCode = () =>
   isMockFor('auth') ? mockApi.resend() : post('/auth/resend', undefined, CODE_REQUEST);
 
+// Şifremi unuttum, 1. adım: POST /api/auth/forgot { vergiNo } -> { gecerlilikSn }
+// Kayıtlı e-postaya kod gider; şifre bu adımda değişmez. Vergi numarası kayıtlı değilse de aynı
+// yanıt döner. 429: TOO_MANY_ATTEMPTS veya OTP_TOO_EARLY.
+export const forgotPassword = (vergiNo) =>
+  isMockFor('auth')
+    ? mockApi.forgotPassword({ vergiNo })
+    : post('/auth/forgot', { vergiNo }, CODE_REQUEST);
+
+// Şifremi unuttum, 2. adım: POST /api/auth/reset { vergiNo, kod } -> { yeniSifre | null }
+// Kod doğruysa ERP yeni şifreyi üretip kayıtlı e-postaya gönderir. ERP yeni şifreyi yanıtta da
+// döndürürse giriş formu onunla doldurulur.
+// 401: RESET_CODE_INVALID, 429: TOO_MANY_ATTEMPTS.
+export const resetPassword = (vergiNo, kod) =>
+  isMockFor('auth')
+    ? mockApi.resetPassword({ vergiNo, kod })
+    : post('/auth/reset', { vergiNo, kod }, CODE_REQUEST);
+
+// Şifre değiştirme (giriş yapmış firma): POST /api/auth/change-password { mevcutSifre, yeniSifre } -> 204
+// 400: CURRENT_PASSWORD_INVALID veya WEAK_PASSWORD (mesaj kuralı yazar), 429: TOO_MANY_ATTEMPTS.
+export const changePassword = (mevcutSifre, yeniSifre) =>
+  isMockFor('auth')
+    ? mockApi.changePassword({ mevcutSifre, yeniSifre })
+    : post('/auth/change-password', { mevcutSifre, yeniSifre });
+
 // POST /api/auth/logout -> 204
 export const logout = () => (isMockFor('auth') ? mockApi.logout() : post('/auth/logout'));
 

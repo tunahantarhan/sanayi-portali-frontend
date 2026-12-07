@@ -67,39 +67,100 @@ const PENDING_TTL_MS = 15 * 60 * 1000;
 // denemeleri vergi numarasına göre de sayılır; yeniden giriş yapmak sayacı sıfırlamaz, başarılı giriş
 // sıfırlar. Vergi numarasını bilen biri firmayı uzun süre kilitleyemesin diye süre kısadır.
 // Sayaçlar bellektedir, sunucu yeniden başlayınca sıfırlanır.
+//
+// IP sınırı: tek bir adresten çok sayıda vergi numarası/şifre denenmesini engeller. Yalnızca
+// başarısız girişler (yanlış vergi no veya şifre) sayılır: OSB'nin firmalara verdiği internet tek dış
+// IP'den çıkıyorsa yüzlerce firma aynı adresten girer, doğru girişler sayılsaydı birbirlerini
+// kilitlerlerdi (6 Aralık). Sınır dolunca o adresten bütün girişler süre bitene kadar durur. Yanlış
+// şifrede ERP kod göndermediği için sayılmayan doğru girişler SMS/e-posta yağdırmaya da yaramaz.
+// Varsayılan kapalıdır, PORTAL_IP_LIMIT=true ile açılır (6 Aralık: canlıya almadan önce karar verilecek).
+// OSB'nin ortak dış IP'leri PORTAL_IP_LIMIT_EXEMPT ile muaf tutulur (canlıya alma günü herkes ilk kez
+// girerken yanlış şifreler o adresi kilitlemesin); vergi numarası sınırı onlar için de geçerlidir.
+// Kod doğrulamaya IP sınırı konmadı; o adıma yalnızca doğru şifreyle geçilir.
 const MAX_CODE_ATTEMPTS = 5;
-const ATTEMPT_LIMITS = { login: 10, code: 10 };
-const ATTEMPT_WINDOW_MS = 5 * 60 * 1000;
+const ATTEMPT_LIMITS = {
+  login: { max: 10, windowMs: 5 * 60 * 1000 },
+  code: { max: 10, windowMs: 5 * 60 * 1000 },
+  ipLoginFail: { max: 20, windowMs: 15 * 60 * 1000 },
+};
 
-// "<tür>:<vergiNo>" -> { count, until, logged }
+// "<tür>:<vergiNo veya IP>" -> { count, until, logged }
 const attempts = new Map();
+
+// Sayacın bu penceredeki kaydı (süresi dolduysa yenisi açılır).
+function attemptEntry(kind, id) {
+  const key = `${kind}:${id}`;
+  const { windowMs } = ATTEMPT_LIMITS[kind];
+  const now = Date.now();
+  const entry = attempts.get(key);
+  if (entry && now < entry.until) return entry;
+  const created = { count: 0, until: now + windowMs, logged: false };
+  attempts.set(key, created);
+  setTimeout(() => {
+    if (attempts.get(key) === created) attempts.delete(key);
+  }, windowMs).unref();
+  return created;
+}
+
+// Sınır dolduysa kalan süreyi (sn), dolmadıysa 0 döner; saymaz. label yalnızca log içindir.
+function blockedFor(ctx, kind, id, label) {
+  const entry = attemptEntry(kind, id);
+  if (entry.count < ATTEMPT_LIMITS[kind].max) return 0;
+  if (!entry.logged) ctx.log(`deneme sınırı doldu (${kind}): ${label}`);
+  entry.logged = true;
+  return Math.ceil((entry.until - Date.now()) / 1000);
+}
 
 // Denemeyi sayar. Sınır dolduysa kalan süreyi (sn), dolmadıysa 0 döner. ERP çağrısından önce
 // çağrılır; aynı anda gönderilen istekler de sayılır.
-function takeAttempt(ctx, kind, vergiNo) {
-  const key = `${kind}:${vergiNo}`;
-  const now = Date.now();
-  let entry = attempts.get(key);
-  if (!entry || now >= entry.until) {
-    const created = { count: 0, until: now + ATTEMPT_WINDOW_MS, logged: false };
-    attempts.set(key, created);
-    setTimeout(() => {
-      if (attempts.get(key) === created) attempts.delete(key);
-    }, ATTEMPT_WINDOW_MS).unref();
-    entry = created;
-  }
-  if (entry.count >= ATTEMPT_LIMITS[kind]) {
-    if (!entry.logged) ctx.log(`deneme sınırı doldu (${kind}): vergi no ...${vergiNo.slice(-4)}`);
-    entry.logged = true;
-    return Math.ceil((entry.until - now) / 1000);
-  }
-  entry.count += 1;
-  return 0;
+function takeAttempt(ctx, kind, id, label) {
+  const waitSec = blockedFor(ctx, kind, id, label);
+  if (!waitSec) attemptEntry(kind, id).count += 1;
+  return waitSec;
 }
 
-const clearAttempts = (vergiNo) => {
-  for (const kind of Object.keys(ATTEMPT_LIMITS)) attempts.delete(`${kind}:${vergiNo}`);
+// Sonucu belli olan başarısız denemeyi sayar (IP sınırı).
+const countFailure = (kind, id) => {
+  attemptEntry(kind, id).count += 1;
 };
+
+const clearAttempts = (vergiNo, kinds = ['login', 'code']) => {
+  for (const kind of kinds) attempts.delete(`${kind}:${vergiNo}`);
+};
+
+// "1.2.3.4:51234", "[2001:db8::1]:51234", "2001:db8::1" -> port ve IPv4-mapped öneki olmadan adres
+const stripPort = (value) => {
+  const v = value.trim();
+  const bracketed = /^\[([^\]]+)\]/.exec(v);
+  const ip = bracketed ? bracketed[1] : (v.match(/:/g) || []).length === 1 ? v.split(':')[0] : v;
+  return ip.replace(/^::ffff:/i, '');
+};
+
+let ipSourceLogged = false;
+
+// İstemcinin IP adresi. Sunucuda Node yalnızca 127.0.0.1'i dinler ve istekleri IIS
+// (HttpPlatformHandler) iletir; IIS bağlanan adresi X-Forwarded-For'un sonuna ekler. Sondaki değer
+// IIS'indir; istemcinin kendi yazdığı değerler öndedir ve kullanılmaz. Başlık hiç yoksa null döner
+// ve IP sınırı uygulanmaz (herkes 127.0.0.1 görünür, tek sayaçta toplanıp herkesi kilitlerdi).
+function clientIp(ctx, req) {
+  const remote = req.socket.remoteAddress || '';
+  if (!ctx.behindIis || !LOOPBACK.has(remote)) return stripPort(remote);
+  const forwarded = String(req.headers['x-forwarded-for'] || '')
+    .split(',')
+    .pop()
+    .trim();
+  // İlk girişte bir kez loglanır: sunucuda gerçek istemci adresinin geldiği buradan doğrulanır.
+  // Hep aynı adres görünürse önde bir ters proxy vardır ve sınır herkesi birlikte kilitler.
+  if (!ipSourceLogged) {
+    ctx.log(
+      forwarded
+        ? `giriş IP sınırı etkin (ilk adres: ${stripPort(forwarded)})`
+        : 'X-Forwarded-For yok, giriş için IP sınırı uygulanamıyor'
+    );
+  }
+  ipSourceLogged = true;
+  return forwarded ? stripPort(forwarded) : null;
+}
 
 // sid -> { vergiNo, password?, sendCount, codeSentAt, codeAttempts?, token?, firmaId?, firmaIds?, isim?, expiresAt? }
 // Not: Şifre yalnızca "kodu tekrar gönder" için, doğrulamaya kadar bellekte tutulur (yalnızca dev).
@@ -150,7 +211,7 @@ const readBody = (req) =>
 const authHeaderOf = (ctx) =>
   ctx.authHeader === undefined ? `Colab-Api-Key ${ctx.env.ERP_DEV_KEY}` : ctx.authHeader;
 
-async function callErp(ctx, path, { method = 'GET', body } = {}) {
+async function callErp(ctx, path, { method = 'GET', body, timeoutMs = 15000 } = {}) {
   const { env } = ctx;
   const auth = authHeaderOf(ctx);
   const response = await fetch(new URL(path, env.ERP_DEV_URL), {
@@ -161,7 +222,7 @@ async function callErp(ctx, path, { method = 'GET', body } = {}) {
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const text = await response.text();
   let parsed;
@@ -874,11 +935,25 @@ const firmPayload = (s) => ({ unvan: s.isim, vergiNo: s.vergiNo });
 
 // ---- Giriş uçları (/api/auth/*) ----
 
+// ERP kodu e-postayla gönderip öyle yanıt veriyor; bazı firmalarda 15 sn'yi aştı ve kod geldiği halde
+// ekranda "ERP'ye ulaşılamadı" çıktı, yeniden denemede de ERP 429 döndü (5-6 Aralık). Bu yüzden kod
+// isteğinde daha uzun beklenir; süre aşılırsa null döner (kod gitmiş olabilir).
+const REQUEST_CODE_TIMEOUT_MS = 60000;
+
 async function requestCode(ctx, vergiNo, password) {
-  const { status, body } = await callErp(ctx, '/api/v1/portal-auth/request-code', {
-    method: 'POST',
-    body: { vergi_no: vergiNo, password },
-  });
+  let result;
+  try {
+    result = await callErp(ctx, '/api/v1/portal-auth/request-code', {
+      method: 'POST',
+      body: { vergi_no: vergiNo, password },
+      timeoutMs: REQUEST_CODE_TIMEOUT_MS,
+    });
+  } catch (err) {
+    if (err.name !== 'TimeoutError') throw err;
+    ctx.log(`request-code -> ${REQUEST_CODE_TIMEOUT_MS / 1000} sn içinde yanıt yok (vergi no ...${vergiNo.slice(-4)})`);
+    return null;
+  }
+  const { status, body } = result;
   // Teşhis için ERP'nin durum kodu ve mesajı terminale yazılır (şifre yazılmaz).
   if (!isOk(status)) {
     const detail = body?.message || body?.error?.message || body?.data?.message || body?.yanitMetni;
@@ -890,7 +965,14 @@ async function requestCode(ctx, vergiNo, password) {
 // ERP kodu gönderemediyse uygun hatayı döner. 429: ERP aynı vergi numarasına kısa sürede yeni kod
 // göndermiyor ("Yeni kod istemek için lütfen biraz bekleyin.", 26 Kasım).
 const codeNotSent = (res, status) =>
-  status === 429
+  status === null
+    ? sendError(
+        res,
+        504,
+        'ERP_TIMEOUT',
+        'Doğrulama kodu gönderimi gecikti. Kod e-postanıza ulaştıysa birkaç dakika sonra tekrar giriş yapınız.'
+      )
+    : status === 429
     ? sendError(
         res,
         429,
@@ -931,12 +1013,17 @@ const authRoutes = {
     if (!/^\d{10,11}$/.test(vergiNo) || !sifre) {
       return sendError(res, 401, 'INVALID_CREDENTIALS', 'Vergi numarası veya şifre hatalı.');
     }
-    const waitSec = takeAttempt(ctx, 'login', vergiNo);
+    const clientAddress = ctx.ipLimit ? clientIp(ctx, req) : null;
+    const ip = clientAddress && !ctx.ipLimitExempt.has(clientAddress) ? clientAddress : null;
+    const waitSec =
+      (ip && blockedFor(ctx, 'ipLoginFail', ip, `IP ${ip}`)) ||
+      takeAttempt(ctx, 'login', vergiNo, `vergi no ...${vergiNo.slice(-4)}`);
     if (waitSec) return tooManyAttempts(res, waitSec);
     const status = await requestCode(ctx, vergiNo, sifre);
     // ERP yanlış vergi no veya şifrede hata döner (4 Aralık); kullanıcı doğrulama ekranına geçmez.
     // Kayıtsız vergi no ile yanlış şifre aynı hatayı almalı, hesap var/yok sızdırılmaz.
     if (WRONG_CREDENTIALS.includes(status)) {
+      if (ip) countFailure('ipLoginFail', ip);
       return sendError(res, 401, 'INVALID_CREDENTIALS', 'Vergi numarası veya şifre hatalı.');
     }
     if (!isOk(status)) return codeNotSent(res, status);
@@ -992,7 +1079,7 @@ const authRoutes = {
     }
     const pending = sessions.get(s.sid);
     if ((pending.codeAttempts || 0) >= MAX_CODE_ATTEMPTS) return codeLocked(res);
-    const waitSec = takeAttempt(ctx, 'code', s.vergiNo);
+    const waitSec = takeAttempt(ctx, 'code', s.vergiNo, `vergi no ...${s.vergiNo.slice(-4)}`);
     if (waitSec) return tooManyAttempts(res, waitSec);
     pending.codeAttempts = (pending.codeAttempts || 0) + 1;
 
@@ -1402,6 +1489,17 @@ export function createErpHandler(
     authLive: server || live.includes('auth'),
     dataAuth: (env.ERP_DEV_DATA_AUTH || 'key').trim(),
     secureCookie: (env.PORTAL_COOKIE_SECURE || '').trim() === 'true',
+    // Sunucuda istekler IIS üzerinden gelir; istemci adresi X-Forwarded-For'dan okunur.
+    behindIis: server,
+    // Giriş IP sınırı (varsayılan kapalı)
+    ipLimit: (env.PORTAL_IP_LIMIT || '').trim() === 'true',
+    // IP sınırından muaf adresler (virgülle; OSB'nin firmalara verdiği internetin dış IP'leri).
+    ipLimitExempt: new Set(
+      (env.PORTAL_IP_LIMIT_EXEMPT || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    ),
     // ERP_DEV_SHARE=true: giriş, veri ve dosya uçları ağdaki diğer bilgisayarlara da açılır
     // (geçici deneme paylaşımı). Ham /__erp uçları her durumda yalnızca sunucunun kendisinden açılır.
     share,

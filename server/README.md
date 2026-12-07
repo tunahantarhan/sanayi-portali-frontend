@@ -48,6 +48,8 @@ Start-Website -Name 'SanayiPortali'
 
 Evrak gönderimi ERP'de gerçek kayıt açtığı için yalnızca `ERP_SUBMIT_FIRMS` satırındaki vergi numaralarına açıktır (virgülle ayrılmış, `*` herkese açar). Satır yoksa gönderim kapalıdır ve form "Başvuru gönderimi henüz açılmadı" hatası verir. `portal.env` değişince sitenin yeniden başlatılması gerekir.
 
+Girişte IP başına sınır `portal.env`'de `PORTAL_IP_LIMIT=true` ile açılır (varsayılan kapalı). Açıkken bir adresten 15 dakikada 20 başarısız giriş olursa o adresten girişler 15 dakika durur (doğru girişler sayılmaz). OSB'nin firmalara verdiği internet tek dış IP'den çıkıyorsa bu adresler `PORTAL_IP_LIMIT_EXEMPT` satırına virgülle yazılır, yoksa canlıya alma günü yanlış şifreler bütün ağı kilitleyebilir. Logdaki `giriş IP sınırı etkin (ilk adres: …)` satırı, sunucunun gerçek istemci adresini gördüğünü gösterir.
+
 HTTPS açıldıktan sonra `portal.env` dosyasına `PORTAL_COOKIE_SECURE=true` eklenir ve site yeniden başlatılır; oturum cookie'si böylece yalnızca HTTPS ile gönderilir. **HTTPS'ten önce eklenmemelidir, `http` adresinden giriş çalışmaz.**
 
 Giriş denemeleri sınırlıdır: bir kod en fazla 5 kez denenebilir, vergi numarası başına 5 dakikada en fazla 10 giriş ve 10 kod denemesi yapılabilir. Başarılı giriş sayaçları sıfırlar. Sınır dolunca `logs` içine "deneme sınırı doldu" yazılır (vergi numarasının yalnızca son 4 hanesi).

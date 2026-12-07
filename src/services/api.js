@@ -8,7 +8,10 @@ import { http, buildApiUrl, isMockFor } from './http';
 import { mockApi } from './mockApi';
 
 const get = (url) => http.get(url).then((r) => r.data);
-const post = (url, body) => http.post(url, body).then((r) => r.data);
+const post = (url, body, config) => http.post(url, body, config).then((r) => r.data);
+
+// Kod isteyen uçlarda ERP kodu gönderene kadar bekler (ara katman 60 sn'ye kadar bekliyor).
+const CODE_REQUEST = { timeout: 75000 };
 
 // ---- Giriş ----
 
@@ -17,7 +20,9 @@ const post = (url, body) => http.post(url, body).then((r) => r.data);
 // kademeli: ilk kod 180 sn, yeniden istenen her kod 300 sn.
 // 429: TOO_MANY_ATTEMPTS (kısa sürede çok fazla deneme; mesaj bekleme süresini yazar).
 export const login = (vergiNo, sifre) =>
-  isMockFor('auth') ? mockApi.login({ vergiNo, sifre }) : post('/auth/login', { vergiNo, sifre });
+  isMockFor('auth')
+    ? mockApi.login({ vergiNo, sifre })
+    : post('/auth/login', { vergiNo, sifre }, CODE_REQUEST);
 
 // POST /api/auth/verify  { kod } -> { firma }  (+ oturum cookie'si)
 // 429: OTP_LOCKED (kod çok fazla hatalı girildi, yeni kod gerekir) veya TOO_MANY_ATTEMPTS
@@ -25,7 +30,8 @@ export const verifyCode = (kod) =>
   isMockFor('auth') ? mockApi.verify({ kod }) : post('/auth/verify', { kod });
 
 // POST /api/auth/resend -> { kanal, hedef, gecerlilikSn, yeniKodSn }
-export const resendCode = () => (isMockFor('auth') ? mockApi.resend() : post('/auth/resend'));
+export const resendCode = () =>
+  isMockFor('auth') ? mockApi.resend() : post('/auth/resend', undefined, CODE_REQUEST);
 
 // POST /api/auth/logout -> 204
 export const logout = () => (isMockFor('auth') ? mockApi.logout() : post('/auth/logout'));

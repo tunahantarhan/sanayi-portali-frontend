@@ -1,4 +1,4 @@
-// Sayfa içi sekmeler (Faturalar, Hesap Durumu, Bilgilendirmeler, Başvurular).
+// Sayfa içi sekmeler (Faturalar, Firma Bilgilendirme, Bilgilendirmeler, Başvurular).
 // Mobilde sekmeler iki sütunlu ızgarada, eşit genişlikte ve kolay dokunulur; seçili sekme marka
 // rengiyle belirgindir. Geniş ekranda tek satır.
 // tabs: [{ key, label, icon?, badge? }]

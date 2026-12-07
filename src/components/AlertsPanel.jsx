@@ -12,7 +12,7 @@ const ICONS = {
 
 // Vadesi geçmiş borç ve teminat eksikliği (eksik teminat/DBS) uyarıları; her türde yalnızca en son kayıt.
 // Uyarı yoksa hiçbir şey çizmez (Ahmet Bey'in isteği: yoksa hiç görünmesin).
-// Ayrıntılar Hesap Durumu sayfasında, uyarının türüne ait sekmede tablo olarak gösterilir.
+// Ayrıntılar Firma Bilgilendirme sayfasında, uyarının türüne ait sekmede tablo olarak gösterilir.
 export default function AlertsPanel({ alerts, className = '' }) {
   if (!alerts || alerts.length === 0) return null;
 
@@ -54,7 +54,7 @@ export default function AlertsPanel({ alerts, className = '' }) {
                 )}
                 <div className='flex flex-wrap items-center gap-3'>
                   <Link
-                    to={`/panel/hesap-durumu?sekme=${alert.tur}`}
+                    to={`/panel/firma-bilgilendirme?sekme=${alert.tur}`}
                     className='inline-flex items-center font-semibold text-red-700 hover:underline'
                   >
                     Detaylar <ChevronRight className='h-3.5 w-3.5' />

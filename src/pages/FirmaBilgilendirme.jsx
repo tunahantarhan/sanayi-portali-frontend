@@ -18,7 +18,8 @@ import {
   toTimestamp,
 } from '../utils/format';
 
-// Hesap Durumu: işgaliye kayıtları ile vadesi geçmiş borç ve teminat eksikliği (eksik teminat ve
+// Firma Bilgilendirme (5 Aralık'a kadar adı "Hesap Durumu"; o ad borç/alacak dengesine ayrıldı):
+// işgaliye kayıtları ile vadesi geçmiş borç ve teminat eksikliği (eksik teminat ve
 // eksik DBS tek satırda; her ikisinde de yalnızca en son takip kaydı), her biri ayrı sekmede tablo olarak. Sekmeler ve sırası config'tedir (accountTabs);
 // kaydı olmayan sekme gösterilmez. Sekme adreste tutulur (?sekme=eksik_teminat), ana sayfadaki
 // uyarı kartı doğrudan ilgili sekmeye bağlanır.
@@ -387,7 +388,7 @@ function RecordTable({ tabKey, rows }) {
   );
 }
 
-export default function HesapDurumu() {
+export default function FirmaBilgilendirme() {
   const alerts = useApi(getAlerts);
   const isgaliye = useApi(getIsgaliye);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -416,7 +417,7 @@ export default function HesapDurumu() {
   return (
     <div className='mx-auto max-w-7xl'>
       <div className='mb-6'>
-        <h1 className='text-2xl font-bold text-gray-800'>Hesap Durumu</h1>
+        <h1 className='text-2xl font-bold text-gray-800'>Firma Bilgilendirme</h1>
         <p className='mt-1 text-sm text-gray-500'>
           İşgaliye kayıtlarınız ile borç, teminat ve DBS durumunuz. Başlığa tıklayarak
           sıralayabilir, yazıları PDF olarak açabilirsiniz.

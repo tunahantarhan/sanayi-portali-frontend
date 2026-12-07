@@ -126,7 +126,7 @@ export const mockDashboard = {
 };
 
 // Vadesi geçmiş borç ve teminat eksikliği (her biri en son kayıt). Yoksa boş dizi gelir ve ekranda hiç görünmez.
-// tarih, cariKod, parsel, yaziSayisi ve türe özel tutarlar yalnızca Hesap Durumu tablolarında kullanılır.
+// tarih, cariKod, parsel, yaziSayisi ve türe özel tutarlar yalnızca Firma Bilgilendirme tablolarında kullanılır.
 export const mockAlerts = [
   {
     id: 'borc-1',

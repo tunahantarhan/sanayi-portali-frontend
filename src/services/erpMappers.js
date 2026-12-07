@@ -116,7 +116,7 @@ export const mapIsgaliye = (k) => ({
 const yaziSayisi = (k) => (k.evrak_sayi ? ` Yazı sayısı: ${k.evrak_sayi}.` : '');
 
 // Üç uyarı kaynağında ortak alanlar: kayıt (yazı) tarihi, cari hesap, parsel ve yazı sayısı.
-// Hesap Durumu tablolarında gösterilir; ana sayfadaki uyarı kartı yalnızca tutar ve dosyayı kullanır.
+// Firma Bilgilendirme tablolarında gösterilir; ana sayfadaki uyarı kartı yalnızca tutar ve dosyayı kullanır.
 const alertCommon = (k) => ({
   tarih: k.tarih || null,
   cariKod: k.cari_no || k.veri?.CARIKOD || null,

@@ -62,10 +62,12 @@ export const tenantConfig = {
       keywords: ['elektrik', 'doğalgaz', 'su', 'atık su', 'yönetim gideri', 'çöp', 'ödeme', 'vade'],
     },
     {
-      to: '/panel/hesap-durumu',
-      label: 'Hesap Durumu',
+      // 5 Aralık'a kadar "Hesap Durumu"; o ad borç/alacak dengesine ayrıldı (Ahmet Bey).
+      to: '/panel/firma-bilgilendirme',
+      label: 'Firma Bilgilendirme',
       icon: 'wallet',
       keywords: [
+        'hesap durumu',
         'işgaliye',
         'borç',
         'vadesi geçmiş',
@@ -153,7 +155,7 @@ export const tenantConfig = {
   // Listelerde bir sayfada gösterilecek kayıt sayısı (fazlası sonraki sayfalara geçer)
   pageSize: 10,
 
-  // Hesap Durumu sekmeleri ve sırası. `isgaliye` dışındakiler /alerts kayıtlarının `tur` değeridir.
+  // Firma Bilgilendirme sekmeleri ve sırası. `isgaliye` dışındakiler /alerts kayıtlarının `tur` değeridir.
   // Kaydı olmayan sekme gösterilmez; bir müşteride olmayan kaynak listeden çıkarılabilir.
   accountTabs: [
     { key: 'isgaliye', label: 'İşgaliye' },

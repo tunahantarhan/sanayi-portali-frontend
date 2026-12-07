@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AuthProvider from './auth/AuthProvider';
 import RequireAuth from './auth/RequireAuth';
 import Login from './pages/Login';
@@ -13,13 +13,19 @@ const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
 // Panel sayfaları ayrı paketlere bölünür; giriş ekranı grafik kütüphanesini yüklemez.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Faturalar = lazy(() => import('./pages/Faturalar'));
-const HesapDurumu = lazy(() => import('./pages/HesapDurumu'));
+const FirmaBilgilendirme = lazy(() => import('./pages/FirmaBilgilendirme'));
 const Basvurular = lazy(() => import('./pages/Basvurular'));
 const Kavaleto = lazy(() => import('./pages/Kavaleto'));
 const EvselAtik = lazy(() => import('./pages/EvselAtik'));
 const KatiAtik = lazy(() => import('./pages/KatiAtik'));
 const Firmam = lazy(() => import('./pages/Firmam'));
 const Bilgilendirmeler = lazy(() => import('./pages/Bilgilendirmeler'));
+
+// Eski "Hesap Durumu" adresi (5 Aralık'ta Firma Bilgilendirme oldu); sekme bilgisi korunur.
+function OldAccountRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: '/panel/firma-bilgilendirme', search }} replace />;
+}
 
 function App() {
   return (
@@ -38,7 +44,8 @@ function App() {
           >
             <Route index element={<Dashboard />} />
             <Route path='faturalar' element={<Faturalar />} />
-            <Route path='hesap-durumu' element={<HesapDurumu />} />
+            <Route path='firma-bilgilendirme' element={<FirmaBilgilendirme />} />
+            <Route path='hesap-durumu' element={<OldAccountRedirect />} />
             <Route path='basvurular' element={<Basvurular />} />
             <Route path='kavaleto' element={<Kavaleto />} />
             <Route path='evsel-atik' element={<EvselAtik />} />

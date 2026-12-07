@@ -79,6 +79,13 @@ export const tenantConfig = {
       ],
     },
     {
+      to: '/panel/kanal-baglanti',
+      label: 'Kanal Bağlantı İzni',
+      icon: 'permit',
+      requires: ['kanalIzinleri'],
+      keywords: ['kanal bağlantı izni', 'deşarj', 'kalite kontrol', 'izin belgesi', 'kalan gün'],
+    },
+    {
       to: '/panel/kavaleto',
       label: 'Kavaleto İşlemleri',
       icon: 'truck',
@@ -116,16 +123,7 @@ export const tenantConfig = {
       to: '/panel/firmam',
       label: 'Firmam',
       icon: 'building',
-      keywords: [
-        'firma',
-        'teminat',
-        'kanal bağlantı izni',
-        'parsel',
-        'tesisat',
-        'nace',
-        'yetkili',
-        'iletişim',
-      ],
+      keywords: ['firma', 'teminat', 'parsel', 'tesisat', 'nace', 'yetkili', 'iletişim'],
     },
     {
       href: 'https://ideriosb.org.tr',

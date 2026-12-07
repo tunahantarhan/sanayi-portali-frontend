@@ -990,3 +990,40 @@ export const withLogoInvoices = (folderInvoices, body) => {
 // Firmanın fatura-rapor'unda bu fatura no var mı; varsa Logo firma no'su ile döner (belge için).
 export const findLogoInvoice = (body, faturaNo) =>
   uniqueLogoInvoices(body).find((f) => f.faturaNo === faturaNo) || null;
+
+// ---- Kanal bağlantı / deşarj izin formları ----
+// ERP: GET /api/v1/desarj-formlari/{firmaId} (5 Aralık, Saed Bey). Kayıt: id, id_c_evrakyonetim,
+//   konu (ör. kalite_kontrol), konu_label, durum, durum_label ("Açık"), created_at, bitis_tarihi
+//   (YYYY-MM-DD), kalan_gun, kalan_gun_label, onay_1, onay_2, onay_3, aciklama (sanayici ünvanı),
+//   has_form, pdf_url. PDF: GET /api/v1/desarj-formu/{firmaId}/{id}
+// bitis_tarihi ve kalan_gun 6 Aralık'ta eklendi; kalan gün portalde bitiş tarihinden hesaplanır.
+// Eski kayıtlarda konu null, konu_label boş gelebiliyor.
+// Form ancak üç onay tamamlanınca oluşur; üç onayı olmayan kayıt portalde gösterilmez (Ahmet Bey,
+// 6 Aralık). Servis 6 Aralık'tan beri yalnızca bunları döndürüyor; filtre burada da güvence olarak
+// durur. Onaylar sırayla dolmadığından onay tarihi üçünün en sonuncusudur. aciklama ve pdf_url
+// (ERP adresi) portale aktarılmaz.
+
+// -> { data: [{ id, evrakNo, tur, turAd, durum, durumText, basvuruTarihi, onayTarihi, bitisTarihi,
+//      form }] }
+const kanalOnaylari = (k) => [k.onay_1, k.onay_2, k.onay_3].map(isoDay).filter(Boolean).sort();
+
+export const mapKanalIzinleri = (records) => ({
+  data: (Array.isArray(records) ? records : [])
+    .filter((k) => kanalOnaylari(k).length === 3)
+    .map((k) => ({
+      id: k.id,
+      evrakNo: k.id_c_evrakyonetim == null ? null : String(k.id_c_evrakyonetim),
+      tur: k.konu || null,
+      turAd: k.konu_label || titleTr(String(k.konu || '').replace(/_/g, ' ')) || null,
+      durum: k.durum_label ? statusKey(k.durum_label) : null,
+      durumText: k.durum_label || null,
+      basvuruTarihi: isoDay(k.created_at),
+      onayTarihi: kanalOnaylari(k)[2],
+      bitisTarihi: isoDay(k.bitis_tarihi),
+      form: k.has_form === true || Number(k.has_form) === 1,
+    })),
+});
+
+// Form, yalnızca firmanın listesindeki ve formu olan bir kayda aitse indirilir.
+export const hasKanalIzinForm = (records, id) =>
+  mapKanalIzinleri(records).data.some((k) => String(k.id) === String(id) && k.form);

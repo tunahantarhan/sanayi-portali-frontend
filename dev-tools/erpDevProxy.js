@@ -25,6 +25,7 @@ import {
   findLogoInvoice,
   hasAnnouncementFile,
   hasEvselAtikFile,
+  hasKanalIzinForm,
   hasKatiAtikFile,
   isApprovedKatiAtik,
   hasNoticeFile,
@@ -38,6 +39,7 @@ import {
   mapApplicationTypes,
   mapConsumption,
   mapEvselAtik,
+  mapKanalIzinleri,
   mapFirmProfile,
   mapIsgaliye,
   mapKatiAtik,
@@ -451,6 +453,26 @@ async function sendEvselAtikFile(ctx, firm, id, tur, res) {
     return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
   }
   return pipeErpFile(ctx, EVSEL_ATIK[tur](id, firmaId), res);
+}
+
+// Kanal bağlantı ve deşarj izin formları (5 Aralık, Saed Bey; alanlar erpMappers.js'te).
+const KANAL_IZIN = {
+  list: (firmaId) => `/api/v1/desarj-formlari/${encodeURIComponent(firmaId)}`,
+  form: (id, firmaId) => `/api/v1/desarj-formu/${encodeURIComponent(firmaId)}/${id}`,
+};
+
+async function loadKanalIzinleri(ctx, firm) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  const { data } = firmaId ? await getErpList(ctx, KANAL_IZIN.list(firmaId)) : { data: [] };
+  return mapKanalIzinleri(data);
+}
+
+async function sendKanalIzinForm(ctx, firm, id, res) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  const { data } = await getErpList(ctx, KANAL_IZIN.list(firmaId));
+  if (!hasKanalIzinForm(data, id)) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  return pipeErpFile(ctx, KANAL_IZIN.form(id, firmaId), res);
 }
 
 // Katı atık (çöp toplama) kayıtları (1 Aralık; alanlar 2 Aralık'ta görüldü, bkz. erpMappers.js).
@@ -1070,6 +1092,12 @@ const dataRoutes = {
     load: loadEvselAtik,
   },
 
+  // -> { data: [{ id, evrakNo, tur, turAd, durum, durumText, basvuruTarihi, onayTarihi, bitisTarihi, form }] }
+  '/api/kanal-izinleri': {
+    needsFirmaId: true,
+    load: loadKanalIzinleri,
+  },
+
   // -> { data: [{ id, tarih, atikTuru, tasimaSekli, parsel, adet, durumText, dosyalar: [{ id, ad }] }] }
   '/api/kati-atik': {
     needsFirmaId: true,
@@ -1133,6 +1161,10 @@ const rawRoutes = {
   'evsel-atik-toplama': (firm, ctx, id) => {
     const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
     return firmaId && EVSEL_ATIK.list(firmaId);
+  },
+  'desarj-formlari': (firm, ctx, id) => {
+    const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
+    return firmaId && KANAL_IZIN.list(firmaId);
   },
   'cop-takipleri': (firm, ctx, id) => {
     const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
@@ -1399,6 +1431,7 @@ export function createErpHandler(
     const announcementFile = /^\/api\/dashboard\/duyurular\/(\d+)\/dosya$/.exec(pathname);
     const evselAtikFile = /^\/api\/evsel-atik\/(\d+)\/(form|dosya)$/.exec(pathname);
     const katiAtikFile = /^\/api\/kati-atik\/(\d+)\/files\/([\w-]+)$/.exec(pathname);
+    const kanalIzinForm = /^\/api\/kanal-izinleri\/(\d+)\/form$/.exec(pathname);
     const isSubmit = req.method === 'POST' && pathname === '/api/applications';
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
@@ -1422,6 +1455,7 @@ export function createErpHandler(
       !announcementFile &&
       !evselAtikFile &&
       !katiAtikFile &&
+      !kanalIzinForm &&
       !invoiceList &&
       !invoicePdf &&
       !invoiceDoc &&
@@ -1454,7 +1488,6 @@ export function createErpHandler(
 
       const firm = resolveFirm(ctx, req);
       const session = getSession(req);
-
 
       // Teşhis: evrak-tipler'i farklı yetki biçimleriyle dener, yalnızca durum kodlarını döner.
       if (pathname.replace(/\/$/, '') === '/__erp/tani') {
@@ -1524,6 +1557,10 @@ export function createErpHandler(
       if (evselAtikFile) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
         return await sendEvselAtikFile(ctx, firm, evselAtikFile[1], evselAtikFile[2], res);
+      }
+      if (kanalIzinForm) {
+        if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+        return await sendKanalIzinForm(ctx, firm, kanalIzinForm[1], res);
       }
       if (katiAtikFile) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');

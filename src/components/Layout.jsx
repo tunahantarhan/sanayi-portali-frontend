@@ -20,6 +20,7 @@ import {
   Wallet,
   Trash2,
   Recycle,
+  FileCheck,
 } from 'lucide-react';
 import { tenantConfig } from '../config';
 import { useAuth } from '../auth/AuthContext';
@@ -44,6 +45,7 @@ const MENU_ICONS = {
   wallet: Wallet,
   trash: Trash2,
   recycle: Recycle,
+  permit: FileCheck,
 };
 
 // Bildirim servisi bağlanmadan gerçek veriyle çalışan sürümde zil gösterilmez

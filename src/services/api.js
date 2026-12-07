@@ -86,7 +86,8 @@ export const getApplications = () =>
 
 // POST /api/applications (multipart/form-data: turId, konu, detay, files[]) -> { id, evrakNo }
 export const submitApplication = ({ turId, konu, detay, files }) => {
-  if (isMockFor('applicationSubmit')) return mockApi.createApplication({ turId, konu, detay, files });
+  if (isMockFor('applicationSubmit'))
+    return mockApi.createApplication({ turId, konu, detay, files });
   const form = new FormData();
   form.append('turId', String(turId));
   form.append('konu', konu);
@@ -117,10 +118,22 @@ export const getEvselAtikList = () =>
 export const getKatiAtikList = () =>
   (isMockFor('katiAtik') ? mockApi.getKatiAtik() : get('/kati-atik')).then((r) => r.data);
 
+// ---- Kanal bağlantı izni ----
+
+// GET /api/kanal-izinleri -> { data: [{ id, evrakNo, tur, turAd, durum, durumText, basvuruTarihi,
+//   onayTarihi, bitisTarihi, form }] }
+//   Kanal bağlantı ve deşarj (kalite kontrol vb.) izin belgeleri; yalnızca üç onayı tamamlanmış
+//   kayıtlar gelir. form true ise fileUrls.kanalIzinForm ile iner.
+//   Kalan gün ve süre uyarısı bitisTarihi'nden hesaplanır (utils/warnings.js).
+export const getKanalIzinleri = () =>
+  (isMockFor('kanalIzinleri') ? mockApi.getKanalIzinleri() : get('/kanal-izinleri')).then(
+    (r) => r.data
+  );
+
 // ---- Firmam ----
 
-// GET /api/firm/profile -> { unvan, vergiNo, nace, yetkili, yerler, teminatlar?, kanalIzni? }
-// teminatlar/kanalIzni gönderilmezse ilgili kartlar gösterilmez.
+// GET /api/firm/profile -> { unvan, vergiNo, nace, yetkili, yerler, teminatlar? }
+// teminatlar gönderilmezse kartı gösterilmez. Kanal izni kartı /kanal-izinleri'nden gelir.
 export const getFirmProfile = () =>
   isMockFor('firmProfile') ? mockApi.getFirmProfile() : get('/firm/profile');
 
@@ -202,11 +215,14 @@ export const fileUrls = {
     isMockFor('applications')
       ? null
       : buildApiUrl(`/applications/${encodeURIComponent(applicationId)}/kazi-formu`),
-  kavaletoPdf: (kavaletoId) => fileUrl('kavaleto', `/kavaleto/${encodeURIComponent(kavaletoId)}/pdf`),
+  kavaletoPdf: (kavaletoId) =>
+    fileUrl('kavaleto', `/kavaleto/${encodeURIComponent(kavaletoId)}/pdf`),
   evselAtikForm: (kayitId) =>
     fileUrl('evselAtik', `/evsel-atik/${encodeURIComponent(kayitId)}/form`),
   evselAtikDosya: (kayitId) =>
     fileUrl('evselAtik', `/evsel-atik/${encodeURIComponent(kayitId)}/dosya`),
+  kanalIzinForm: (kayitId) =>
+    fileUrl('kanalIzinleri', `/kanal-izinleri/${encodeURIComponent(kayitId)}/form`),
   katiAtikFile: (kayitId, fileId) =>
     fileUrl(
       'katiAtik',

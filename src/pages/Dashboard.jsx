@@ -25,6 +25,7 @@ import {
   getDashboardData,
   getAlerts,
   getFirmProfile,
+  getKanalIzinleri,
   getConsumption,
   getRecentNotices,
   fileUrls,
@@ -55,9 +56,11 @@ const ANNOUNCEMENTS = !isUnavailable('dashboard')
     : null;
 const SHOW_ANNOUNCEMENTS = Boolean(ANNOUNCEMENTS);
 const SHOW_CONSUMPTION = !isUnavailable('consumption');
+const SHOW_KANAL = !isUnavailable('kanalIzinleri');
 const noData = (value) => () => Promise.resolve(value);
 const noDashboard = noData({ duyurular: [] });
 const noConsumption = noData(null);
+const noKanal = noData([]);
 
 // Uyarı pop-up'ı oturum başına bir kez gösterilir ("Daha sonra hatırlat" ile kapatılınca tekrar açılmaz)
 const WARNING_DISMISS_KEY = 'warning-modal-dismissed';
@@ -249,6 +252,7 @@ export default function Dashboard() {
   const consumption = useApi(SHOW_CONSUMPTION ? getConsumption : noConsumption);
   const alerts = useApi(getAlerts);
   const profile = useApi(getFirmProfile);
+  const kanal = useApi(SHOW_KANAL ? getKanalIzinleri : noKanal);
 
   const [selectedAnnouncement, setSelectedAnnouncement] = useState(null);
   const [showAllAnnouncements, setShowAllAnnouncements] = useState(false);
@@ -256,7 +260,10 @@ export default function Dashboard() {
 
   const navigate = useNavigate();
 
-  const expiryWarnings = useMemo(() => buildExpiryWarnings(profile.data), [profile.data]);
+  const expiryWarnings = useMemo(
+    () => buildExpiryWarnings(profile.data, kanal.data),
+    [profile.data, kanal.data]
+  );
   const showWarningModal = !warningDismissed && expiryWarnings.length > 0;
 
   const dismissWarnings = () => {
@@ -458,7 +465,12 @@ export default function Dashboard() {
               <button
                 onClick={() => {
                   dismissWarnings();
-                  navigate('/panel/firmam');
+                  // Uyarıların hepsi kanal izniyse doğrudan izin sayfasına gidilir
+                  navigate(
+                    expiryWarnings.every((w) => w.kind === 'kanal')
+                      ? '/panel/kanal-baglanti'
+                      : '/panel/firmam'
+                  );
                 }}
                 className='flex items-center gap-2 rounded-xl bg-brand px-5 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-dark'
               >

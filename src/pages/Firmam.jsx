@@ -9,31 +9,26 @@ import {
   Briefcase,
   Landmark,
   Gauge,
+  ChevronRight,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { tenantConfig } from '../config';
-import { getFirmProfile, getAlerts } from '../services/api';
+import { getFirmProfile, getAlerts, getKanalIzinleri } from '../services/api';
+import { isUnavailable } from '../services/http';
 import useApi from '../hooks/useApi';
 import AlertsPanel from '../components/AlertsPanel';
 import { LoadingState, ErrorState } from '../components/ui/PageState';
-import { TEMINAT_TYPE_LABELS } from '../utils/warnings';
+import { TEMINAT_TYPE_LABELS, expiryTone, currentKanalIzinleri } from '../utils/warnings';
 import { daysUntil, formatCurrency, formatDate, formatDaysLeft } from '../utils/format';
 
-// Kalan güne göre renk: geçmiş/7 gün içinde kırmızı, eşik içinde sarı, değilse yeşil
-const expiryTone = (days, threshold) => {
-  if (days === null)
-    return {
-      text: 'text-emerald-600',
-      badge: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
-    };
-  if (days <= 7) return { text: 'text-red-600', badge: 'bg-red-50 text-red-700 ring-red-600/20' };
-  if (days <= threshold)
-    return { text: 'text-amber-600', badge: 'bg-amber-50 text-amber-700 ring-amber-600/20' };
-  return { text: 'text-emerald-600', badge: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20' };
-};
+// Kanal izinleri ayrı servisten gelir (desarj-formlari); servis bağlı değilse kart gizlenir.
+const SHOW_KANAL = !isUnavailable('kanalIzinleri');
+const noKanal = () => Promise.resolve(null);
 
 export default function Firmam() {
   const profile = useApi(getFirmProfile);
   const alerts = useApi(getAlerts);
+  const kanal = useApi(SHOW_KANAL ? getKanalIzinleri : noKanal);
   const { contact, warningThresholdDays } = tenantConfig;
 
   if (profile.loading) return <LoadingState text='Firma bilgileri yükleniyor...' />;
@@ -42,7 +37,7 @@ export default function Firmam() {
   const firm = profile.data;
   // Backend bir alanı göndermezse (servisi yoksa) ilgili kart hiç gösterilmez.
   const hasTeminat = Array.isArray(firm.teminatlar);
-  const hasKanal = 'kanalIzni' in firm;
+  const hasKanal = Array.isArray(kanal.data);
   const yerler = firm.yerler || [];
   const teminatlar = firm.teminatlar || [];
   const teminatDays = teminatlar.map((t) => daysUntil(t.bitisTarihi));
@@ -50,9 +45,11 @@ export default function Firmam() {
     (d) => d !== null && d <= warningThresholdDays.teminat
   );
 
-  const kanal = firm.kanalIzni;
-  const kanalDays = daysUntil(kanal?.bitisTarihi);
-  const kanalTone = expiryTone(kanalDays, warningThresholdDays.kanalIzni);
+  const kanalIzinleri = currentKanalIzinleri(kanal.data);
+  const kanalDays = kanalIzinleri.map((k) => daysUntil(k.bitisTarihi));
+  const kanalNeedsRenewal = kanalDays.some(
+    (d) => d !== null && d <= warningThresholdDays.kanalIzni
+  );
 
   return (
     <div className='mx-auto max-w-7xl space-y-8'>
@@ -211,48 +208,69 @@ export default function Firmam() {
             </div>
           )}
 
-          {/* Kanal bağlantı izni */}
+          {/* Kanal bağlantı izni: her türün güncel kaydı (ayrıntı Kanal Bağlantı İzni sayfasında) */}
           {hasKanal && (
             <div className='rounded-2xl border border-gray-200 bg-white p-6 shadow-sm'>
               <div className='mb-4 flex items-center justify-between'>
                 <h3 className='flex items-center gap-2 text-lg font-bold text-gray-900'>
                   <FileCheck className='h-5 w-5 text-brand' /> Kanal Bağlantı İzni
                 </h3>
-                {kanalDays !== null && (
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${kanalTone.badge}`}
-                  >
-                    {formatDaysLeft(kanalDays)}
+                {kanalNeedsRenewal && (
+                  <span className='rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 ring-1 ring-amber-600/20'>
+                    Yenileme Bekliyor
                   </span>
                 )}
               </div>
 
-              {kanal ? (
-                <div className='space-y-3'>
-                  <div className='flex justify-between text-sm'>
-                    <span className='text-gray-500'>İzin Belge No:</span>
-                    <span className='font-semibold text-gray-800'>{kanal.belgeNo || '—'}</span>
-                  </div>
-                  <div className='flex justify-between text-sm'>
-                    <span className='text-gray-500'>Geçerlilik Başlangıç:</span>
-                    <span className='font-semibold text-gray-800'>
-                      {formatDate(kanal.baslangicTarihi)}
-                    </span>
-                  </div>
-                  <div className='flex justify-between text-sm'>
-                    <span className='text-gray-500'>Bitiş Tarihi:</span>
-                    <span className={`font-bold ${kanalTone.text}`}>
-                      {formatDate(kanal.bitisTarihi)}
-                    </span>
-                  </div>
-                  <p className='mt-2 rounded-xl border border-gray-100 bg-gray-50 p-3 text-xs text-gray-500'>
-                    Süre bitiminden önce arıtma tesisi parametre değerlerinizle birlikte Başvuru & Evrak Takip
-                    ekranından yenileme başvurusu yapmanız gerekmektedir.
-                  </p>
-                </div>
-              ) : (
+              {kanalIzinleri.length === 0 ? (
                 <p className='text-sm text-gray-500'>Kanal bağlantı izni kaydı bulunmamaktadır.</p>
+              ) : (
+                <div className='space-y-4'>
+                  {kanalIzinleri.map((k, i) => {
+                    const days = kanalDays[i];
+                    const tone = expiryTone(days, warningThresholdDays.kanalIzni);
+                    return (
+                      <div
+                        key={k.id}
+                        className='flex items-center justify-between gap-4 border-b border-gray-100 pb-3 last:border-0 last:pb-0'
+                      >
+                        <div className='min-w-0'>
+                          <p className='text-sm font-semibold text-gray-800'>
+                            {k.turAd || 'Türü belirtilmemiş'}
+                          </p>
+                          <p className='text-xs text-gray-500'>
+                            {k.evrakNo ? `Evrak No ${k.evrakNo}` : '—'}
+                          </p>
+                        </div>
+                        <div className='shrink-0 text-right'>
+                          {k.bitisTarihi ? (
+                            <>
+                              <p className={`text-sm font-bold ${tone.text}`}>
+                                {formatDate(k.bitisTarihi)}
+                              </p>
+                              <p className={`text-xs font-medium ${tone.text}`}>
+                                {formatDaysLeft(days)}
+                              </p>
+                            </>
+                          ) : (
+                            <p className='text-xs text-gray-400'>Bitiş tarihi yok</p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
+              <p className='mt-4 rounded-xl border border-gray-100 bg-gray-50 p-3 text-xs text-gray-500'>
+                Süre bitiminden önce arıtma tesisi parametre değerlerinizle birlikte Başvuru & Evrak
+                Takip ekranından yenileme başvurusu yapmanız gerekmektedir.
+              </p>
+              <Link
+                to='/panel/kanal-baglanti'
+                className='mt-3 inline-flex items-center text-sm font-semibold text-brand hover:underline'
+              >
+                Tüm izin belgeleri <ChevronRight className='h-4 w-4' />
+              </Link>
             </div>
           )}
         </div>

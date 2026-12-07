@@ -14,6 +14,7 @@ const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Faturalar = lazy(() => import('./pages/Faturalar'));
 const FirmaBilgilendirme = lazy(() => import('./pages/FirmaBilgilendirme'));
+const KanalIzinleri = lazy(() => import('./pages/KanalIzinleri'));
 const Basvurular = lazy(() => import('./pages/Basvurular'));
 const Kavaleto = lazy(() => import('./pages/Kavaleto'));
 const EvselAtik = lazy(() => import('./pages/EvselAtik'));
@@ -46,6 +47,7 @@ function App() {
             <Route path='faturalar' element={<Faturalar />} />
             <Route path='firma-bilgilendirme' element={<FirmaBilgilendirme />} />
             <Route path='hesap-durumu' element={<OldAccountRedirect />} />
+            <Route path='kanal-baglanti' element={<KanalIzinleri />} />
             <Route path='basvurular' element={<Basvurular />} />
             <Route path='kavaleto' element={<Kavaleto />} />
             <Route path='evsel-atik' element={<EvselAtik />} />

@@ -6,20 +6,50 @@ export const ALERT_TYPE_LABELS = {
   eksik_teminat: 'Teminat Eksikliği',
 };
 
+// Kalan güne göre renk: geçmiş/7 gün içinde kırmızı, eşik içinde sarı, değilse yeşil
+export const expiryTone = (days, threshold) => {
+  if (days === null)
+    return {
+      text: 'text-emerald-600',
+      badge: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+    };
+  if (days <= 7) return { text: 'text-red-600', badge: 'bg-red-50 text-red-700 ring-red-600/20' };
+  if (days <= threshold)
+    return { text: 'text-amber-600', badge: 'bg-amber-50 text-amber-700 ring-amber-600/20' };
+  return { text: 'text-emerald-600', badge: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20' };
+};
+
 export const TEMINAT_TYPE_LABELS = {
   teminat_mektubu: 'Teminat Mektubu',
   dbs: 'DBS (Doğrudan Borçlandırma Sistemi)',
   nakit: 'Nakit Teminat',
 };
 
-// Firma profilinden süresi yaklaşan/geçen teminat ve kanal izni uyarılarını üretir.
+// Her izin türünün güncel kaydı: aynı türden birden fazla kayıt varsa (yenilenmiş izin) bitişi en
+// geç olan. Türü boş eski kayıtlar ayrı sayılır. Firmam kartı ve süre uyarısı bunu kullanır.
+const toTime = (iso) => (iso ? new Date(iso).getTime() : -Infinity);
+export const currentKanalIzinleri = (izinler) => {
+  const byTur = new Map();
+  (izinler || []).forEach((k) => {
+    const key = k.tur || `kayit-${k.id}`;
+    const prev = byTur.get(key);
+    const newer =
+      !prev ||
+      toTime(k.bitisTarihi) > toTime(prev.bitisTarihi) ||
+      (toTime(k.bitisTarihi) === toTime(prev.bitisTarihi) &&
+        toTime(k.basvuruTarihi) > toTime(prev.basvuruTarihi));
+    if (newer) byTur.set(key, k);
+  });
+  return [...byTur.values()];
+};
+
+// Firma profilindeki teminatlardan ve kanal izinlerinden süresi yaklaşan/geçen uyarıları üretir.
 // Eşikler config'tedir (warningThresholdDays). Uyarı yoksa boş dizi döner.
-export const buildExpiryWarnings = (profile) => {
-  if (!profile) return [];
+export const buildExpiryWarnings = (profile, kanalIzinleri) => {
   const { teminat: teminatDays, kanalIzni: kanalDays } = tenantConfig.warningThresholdDays;
   const warnings = [];
 
-  (profile.teminatlar || []).forEach((t) => {
+  (profile?.teminatlar || []).forEach((t) => {
     const days = daysUntil(t.bitisTarihi);
     if (days !== null && days <= teminatDays) {
       warnings.push({
@@ -33,18 +63,19 @@ export const buildExpiryWarnings = (profile) => {
     }
   });
 
-  const kanal = profile.kanalIzni;
-  const kanalLeft = daysUntil(kanal?.bitisTarihi);
-  if (kanalLeft !== null && kanalLeft <= kanalDays) {
-    warnings.push({
-      id: 'kanal-izni',
-      kind: 'kanal',
-      title: `Kanal bağlantı izni ${kanalLeft < 0 ? 'süresi doldu' : 'yenileme'}`,
-      text: 'Kanal bağlantı izninizin süresi',
-      date: kanal.bitisTarihi,
-      days: kanalLeft,
-    });
-  }
+  currentKanalIzinleri(kanalIzinleri).forEach((k) => {
+    const days = daysUntil(k.bitisTarihi);
+    if (days !== null && days <= kanalDays) {
+      warnings.push({
+        id: `kanal-${k.id}`,
+        kind: 'kanal',
+        title: `${k.turAd || 'Kanal bağlantı izni'} ${days < 0 ? 'süresi doldu' : 'yenileme'}`,
+        text: `${k.evrakNo ? `${k.evrakNo} no'lu ` : ''}izin belgenizin süresi`,
+        date: k.bitisTarihi,
+        days,
+      });
+    }
+  });
 
   return warnings.sort((a, b) => a.days - b.days);
 };

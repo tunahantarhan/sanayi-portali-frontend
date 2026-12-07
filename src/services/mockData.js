@@ -608,6 +608,34 @@ export const mockKatiAtik = [1.15, 0.9, 1.4, 0.75, 1.05].map((ton, i) => ({
   dosyalar: i === 4 ? [] : [{ id: '1', ad: 'Tartı İrsaliyesi' }],
 }));
 
+// Kanal bağlantı ve deşarj izin belgeleri (uydurma).
+export const mockKanalIzinleri = [
+  {
+    id: 41,
+    evrakNo: '2026000141',
+    tur: 'kanal_baglanti',
+    turAd: 'Kanal Bağlantı İzin Belgesi',
+    durum: 'acik',
+    durumText: 'Açık',
+    basvuruTarihi: day(-340),
+    onayTarihi: day(-335),
+    bitisTarihi: day(24),
+    form: true,
+  },
+  {
+    id: 40,
+    evrakNo: '2026000140',
+    tur: 'kalite_kontrol',
+    turAd: 'Kalite Kontrol İzin Belgesi',
+    durum: 'acik',
+    durumText: 'Açık',
+    basvuruTarihi: day(-410),
+    onayTarihi: day(-400),
+    bitisTarihi: day(-45),
+    form: true,
+  },
+];
+
 export const mockFirmProfile = {
   unvan: mockFirm.unvan,
   vergiNo: mockFirm.vergiNo,
@@ -648,11 +676,6 @@ export const mockFirmProfile = {
       bitisTarihi: null,
     },
   ],
-  kanalIzni: {
-    belgeNo: 'KB-0091',
-    baslangicTarihi: day(-718),
-    bitisTarihi: day(12),
-  },
 };
 
 // Uydurma işgaliye kayıtları (ERP isgaliye servisinin sözleşmeye çevrilmiş hali)

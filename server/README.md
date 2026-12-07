@@ -56,12 +56,15 @@ Kontrol için sunucuda `http://localhost:8080` açılır. Hata olursa `C:\inetpu
 
 ## Güncelleme
 
-`portal.env`, `logs` ve `Faturalar` korunur, yalnızca uygulama klasörü yenilenir:
+`portal.env`, `logs` ve `Faturalar` korunur, yalnızca uygulama klasörü yenilenir. Zip önce sunucuya kopyalanır: `\\tsclient` üzerinden doğrudan açarken bağlantı kesilirse `Expand-Archive` yarıda kalıp açtıklarını geri siliyor ve `app` klasörü boş kalıyordu (7 Aralık). Kopyalama başarısız olursa sonraki satırlar çalıştırılmaz, site eski sürümle açık kalır:
 
 ```powershell
+Copy-Item '\\tsclient\release\sanayi-portali.zip' 'C:\inetpub\sanayi-portali.zip' -Force
 Remove-Item 'C:\inetpub\sanayi-portali\app' -Recurse -Force
-Expand-Archive '\\tsclient\release\sanayi-portali.zip' -DestinationPath 'C:\inetpub\sanayi-portali' -Force
+Expand-Archive 'C:\inetpub\sanayi-portali.zip' -DestinationPath 'C:\inetpub\sanayi-portali' -Force
 ```
+
+`app` klasörü eksikken sunucu çökmez, sayfalar "Portal güncelleniyor" mesajıyla 503 döner.
 
 `web.config` yeniden yazıldığı için IIS Node'u yeniden başlatır. Eski sürüm görünmeye devam ederse sitenin uygulama havuzu IIS Yöneticisi'nden geri dönüştürülür (Recycle).
 

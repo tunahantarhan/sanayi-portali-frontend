@@ -71,7 +71,19 @@ function sendFile(req, res, file, status = 200) {
       : 'no-cache'
   );
   if (req.method === 'HEAD') return res.end();
-  createReadStream(file).pipe(res);
+  // Dosya okunamazsa (ör. güncelleme yarıda kaldı ve app klasörü eksik) süreç çökmez, 503 döner.
+  // Hata yakalanmazsa Node kapanıyor ve IIS her istekte 502 veriyordu (7 Aralık).
+  createReadStream(file)
+    .on('error', (err) => {
+      log('error', `dosya okunamadı: ${file} (${err.code || err.message})`);
+      if (!res.headersSent) {
+        res.statusCode = 503;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+      }
+      res.end('Portal güncelleniyor, lütfen birkaç dakika sonra tekrar deneyiniz.');
+    })
+    .pipe(res);
 }
 
 function serveApp(req, res) {

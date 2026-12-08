@@ -63,6 +63,12 @@ export const mapApplicationTypes = (erp) => ({
 
 // ERP detay servisi bir vergi no için birden fazla kayıt dönebiliyor; her biri "yerler" altında.
 // Teminat ve kanal izni bu serviste yok, alan gönderilmez (ekran ilgili kartları gizler).
+// ERP parsel adlarının başında "p:" öneki geliyor ("p:G-2"); ekranda "Parsel G-2" yazılır (8 Aralık).
+const parselAdi = (isim) =>
+  String(isim ?? '')
+    .replace(/^\s*p\s*:\s*/i, '')
+    .trim() || null;
+
 export const mapFirmProfile = (erp, vergiNo) => {
   const kayitlar = erp.data || [];
   const ilk = kayitlar[0] || {};
@@ -82,7 +88,7 @@ export const mapFirmProfile = (erp, vergiNo) => {
     yerler: kayitlar.map((k) => ({
       unvan: k.isim,
       adres: k.adres || null,
-      parseller: (k.parseller || []).map((p) => p.isim),
+      parseller: uniq((k.parseller || []).map((p) => parselAdi(p.isim))),
       tesisatlar: (k.tesisatlar || []).map((t) => t.isim),
     })),
   };
@@ -645,7 +651,7 @@ export const mapSanayiciProfile = (erp, vergiNo) => {
       parseller: [],
       tesisatlar: [],
     };
-    yer.parseller = uniq([...yer.parseller, r.parsel?.isim || f.parsel_isim]);
+    yer.parseller = uniq([...yer.parseller, parselAdi(r.parsel?.isim || f.parsel_isim)]);
     yerler.set(key, yer);
   }
   return {

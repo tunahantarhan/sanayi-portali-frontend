@@ -22,6 +22,7 @@ import {
   alertFileIdPattern,
   applicationFiles,
   atikSuCodes,
+  electricityMismatches,
   findLogoInvoice,
   hasAnnouncementFile,
   hasEvselAtikFile,
@@ -604,6 +605,7 @@ async function loadConsumption(ctx, firm) {
   };
   logNew(unmappedConsumptionCodes(body), 'tüketime sayılmayan hizmet kodları');
   logNew(atikSuCodes(body), 'atık su kalemleri (kod, birim)');
+  logNew(electricityMismatches(body), 'aktif enerji ile iletim miktarı farklı faturalar');
   return mapConsumption(body);
 }
 

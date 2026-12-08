@@ -673,7 +673,27 @@ export const CONSUMPTION_CODES = {
   'SU-002': { tur: 'su', kalite: '2. Kalite' },
 };
 
+// Elektrik tüketimi TEİAŞ iletim bedeli kaleminin (ELK-006-A) kWh miktarından alınır (7 Aralık).
+// İletim bedeli çekilen kWh üzerinden kesilir ve faturadaki "Toplam Enerji Tüketim Miktarı" ile
+// aynıdır (OSB2026000001227: 596.023 kWh). Aktif enerji kalemi (ELK-001-B) bazı faturalarda aynı
+// kWh'ı 2-3 satırda tekrar ediyor (toplamı tam 2 veya 3 katı çıkıyordu); enerjisini kendisi üreten
+// firmalarda ise hiç yok (güneş enerjisi, Ağustos'tan beri). Faturada o tesisatın iletim kalemi
+// yoksa aktif kalem sayılır, aynı miktarı tekrar eden satırlar bir kez.
+// Geri dönüş: ELECTRICITY_LINE boş yapılırsa yalnızca aktif kalem sayılır (eski hesap).
+const ELECTRICITY_LINE = 'ELK-006-A';
+
+const lineCode = (s) =>
+  String(field(s, 'HIZMETKOD') || '')
+    .trim()
+    .toUpperCase();
+const lineTesisat = (s) => String(field(s, 'TESISATNO') ?? '').trim();
+const isIletimLine = (s) =>
+  Boolean(ELECTRICITY_LINE) &&
+  lineCode(s) === ELECTRICITY_LINE &&
+  unitName(field(s, 'BIRIM')) === 'kWh';
+
 const ATIK_SU = { tur: 'su', kalite: 'Atık Su' };
+const ELEKTRIK = CONSUMPTION_CODES['ELK-001-B'];
 const isAtikSu = (s) => /^ATIKSU$/i.test(String(field(s, 'HAREKETTURU') || '').trim());
 
 const DEFAULT_UNITS = { elektrik: 'kWh', dogalgaz: 'kWh', su: 'm³' };
@@ -726,20 +746,54 @@ export const atikSuCodes = (body) =>
     )
   );
 
+// Hem aktif hem iletim kalemi olan faturalarda, aktifin tekrar eden satırları bir kez sayıldığı
+// halde iki miktar farklıysa fatura no'ları (en fazla 5). İletimin doğru ölçü olduğu logdan izlenir.
+export const electricityMismatches = (body) => {
+  const out = [];
+  for (const f of logoInvoices(body)) {
+    const toplam = {};
+    for (const s of field(f, 'SATIRLAR') || []) {
+      const aktif = CONSUMPTION_CODES[lineCode(s)]?.tur === 'elektrik';
+      if (!aktif && !isIletimLine(s)) continue;
+      const t = (toplam[lineTesisat(s)] ||= { aktif: new Set(), iletim: new Set() });
+      t[aktif ? 'aktif' : 'iletim'].add(num(field(s, 'TUKETIMMIKTAR')) || 0);
+    }
+    const sum = (set) => [...set].reduce((a, b) => a + b, 0);
+    for (const t of Object.values(toplam)) {
+      if (t.aktif.size && t.iletim.size && Math.abs(sum(t.aktif) - sum(t.iletim)) > 1) {
+        out.push(`${field(f, 'FATURANO') || '?'} (aktif ${sum(t.aktif)}, iletim ${sum(t.iletim)})`);
+      }
+    }
+  }
+  return out.slice(0, 5);
+};
+
 // Tüketimi sayılmayan ama tüketim türünde olan kalem kodları (eşleme eksik mi, görmek için).
-export const unmappedConsumptionCodes = (body) =>
-  uniq(
-    logoInvoices(body).flatMap((f) =>
-      (field(f, 'SATIRLAR') || [])
-        .filter((s) => /^(ELEKTRIK|DOGALGAZ|SU)$/i.test(String(field(s, 'HAREKETTURU') || '')))
-        .map((s) =>
-          String(field(s, 'HIZMETKOD') || '')
-            .trim()
-            .toUpperCase()
-        )
-        .filter((kod) => kod && !CONSUMPTION_CODES[kod])
-    )
+// Kodun ne olduğu anlaşılsın diye açıklaması, birimi ve görüldüğü son ay da yazılır (7 Aralık).
+// -> ['ELK-004 "İletim Bedeli" (kWh, son 2026-11)', ...]
+export const unmappedConsumptionCodes = (body) => {
+  const codes = new Map();
+  for (const f of logoInvoices(body)) {
+    const ay = monthKey(field(f, 'ISLEMTARIHI')) || '?';
+    for (const s of field(f, 'SATIRLAR') || []) {
+      if (!/^(ELEKTRIK|DOGALGAZ|SU)$/i.test(String(field(s, 'HAREKETTURU') || ''))) continue;
+      const kod = String(field(s, 'HIZMETKOD') || '')
+        .trim()
+        .toUpperCase();
+      if (!kod || CONSUMPTION_CODES[kod] || kod === ELECTRICITY_LINE) continue;
+      const prev = codes.get(kod);
+      if (prev && prev.ay >= ay) continue;
+      codes.set(kod, {
+        ay,
+        aciklama: String(field(s, 'HIZMETACIKLAMA') || '').trim(),
+        birim: unitName(field(s, 'BIRIM')) || '?',
+      });
+    }
+  }
+  return [...codes].map(
+    ([kod, c]) => `${kod}${c.aciklama ? ` "${c.aciklama}"` : ''} (${c.birim}, son ${c.ay})`
   );
+};
 
 // -> { turler: { elektrik?, su?, dogalgaz? } }; her tür { birim, seriler: [{ id, ad, aylar }] }.
 // Ay, faturanın işlem tarihinin ayıdır. Aynı tesisatın aynı aydaki kalemleri toplanır.
@@ -756,23 +810,25 @@ export const mapConsumption = (body, now = new Date()) => {
     if (!ay) continue;
     // Aynı faturada aynı tesisatın atık su miktarı birden fazla kalemde (ör. bedel ve kirlilik payı)
     // tekrar edebilir; aynı miktar bir kez sayılır. m³ dışındaki atık su kalemleri sayılmaz.
-    const atikSuGorulen = new Set();
-    for (const s of field(f, 'SATIRLAR') || []) {
+    // Elektrikte de aynı miktarı tekrar eden satırlar bir kez sayılır (yukarıda, ELECTRICITY_LINE).
+    const gorulen = new Set();
+    const faturaSatirlari = field(f, 'SATIRLAR') || [];
+    const iletimVar = new Set(faturaSatirlari.filter(isIletimLine).map(lineTesisat));
+    for (const s of faturaSatirlari) {
       const atikSu = isAtikSu(s);
-      const kod = atikSu
-        ? ATIK_SU
-        : CONSUMPTION_CODES[
-            String(field(s, 'HIZMETKOD') || '')
-              .trim()
-              .toUpperCase()
-          ];
+      const iletim = !atikSu && isIletimLine(s);
+      const kod = atikSu ? ATIK_SU : iletim ? ELEKTRIK : CONSUMPTION_CODES[lineCode(s)];
       const miktar = num(field(s, 'TUKETIMMIKTAR'));
       if (!kod || miktar === null) continue;
-      if (atikSu) {
+      const elektrik = kod.tur === 'elektrik';
+      // İletim kalemi olan tesisatın aktif kalemleri sayılmaz (aynı tüketim).
+      if (elektrik && !iletim && iletimVar.has(lineTesisat(s))) continue;
+      if (atikSu || elektrik) {
         const birim = unitName(field(s, 'BIRIM'));
-        const anahtar = `${String(field(s, 'TESISATNO') ?? '').trim()}|${miktar}`;
-        if ((birim && birim !== 'm³') || !miktar || atikSuGorulen.has(anahtar)) continue;
-        atikSuGorulen.add(anahtar);
+        if (atikSu && ((birim && birim !== 'm³') || !miktar)) continue;
+        const anahtar = `${kod.tur}|${kod.kalite || ''}|${lineTesisat(s)}|${miktar}`;
+        if (gorulen.has(anahtar)) continue;
+        gorulen.add(anahtar);
       }
       satirlar.push({
         ...kod,

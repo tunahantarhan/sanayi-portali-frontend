@@ -136,9 +136,9 @@ export default function Login() {
       <div className='w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-xl'>
         <div className='bg-brand px-6 py-8 text-center text-white'>
           <img
-            src={tenantConfig.logo}
+            src={tenantConfig.logoLight || tenantConfig.logo}
             alt={tenantConfig.name}
-            className='mx-auto mb-4 h-16 w-auto brightness-0 invert'
+            className={`mx-auto mb-4 h-16 w-auto ${tenantConfig.logoLight ? '' : 'brightness-0 invert'}`}
           />
           <h1 className='text-xl font-medium tracking-wide text-white/90'>
             {tenantConfig.fullName}

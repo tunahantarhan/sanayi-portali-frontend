@@ -3,11 +3,16 @@
 // Yeni bir OSB için bu dosya ve logo değiştirilerek aynı uygulama kullanılır.
 
 import firmaLogo from './assets/firma-logo.png';
+import firmaLogoAcik from './assets/firma-logo-acik.png';
 
 export const tenantConfig = {
   name: 'İDOSB',
   fullName: 'İstanbul Deri Organize Sanayi Bölgesi',
   logo: firmaLogo,
+  // Koyu (brand) zeminde kullanılan beyaz logo: giriş ve 404 başlığı. Verilmezse `logo` CSS ile
+  // beyaza çevrilir. İDOSB'de düz beyaza çevirince deri şeklindeki "O" kayboluyordu; bu sürümde
+  // deri yarı saydam, harfler beyaz (8 Aralık, Ahmet Bey "O harfini neden yuttuk").
+  logoLight: firmaLogoAcik,
 
   // Ana tema rengi. Tailwind'deki `brand` rengi bu değerden CSS değişkeni olarak üretilir
   // (bkz. src/theme.js), ayrıca elle eşitlemeye gerek yoktur.

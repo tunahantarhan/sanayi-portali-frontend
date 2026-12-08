@@ -13,9 +13,9 @@ export default function NotFound() {
       <div className='w-full max-w-md overflow-hidden rounded-2xl bg-white text-center shadow-xl'>
         <div className='bg-brand px-6 py-8 text-white'>
           <img
-            src={tenantConfig.logo}
+            src={tenantConfig.logoLight || tenantConfig.logo}
             alt={tenantConfig.name}
-            className='mx-auto h-14 w-auto brightness-0 invert'
+            className={`mx-auto h-14 w-auto ${tenantConfig.logoLight ? '' : 'brightness-0 invert'}`}
           />
         </div>
         <div className='px-6 py-10'>

@@ -297,7 +297,7 @@ export default function Dashboard() {
     <div className='mx-auto max-w-7xl'>
       <h1 className='mb-8 text-2xl font-bold text-gray-800'>Ana Sayfa</h1>
 
-      <AlertsPanel alerts={alerts.data} className='mb-8' />
+      <AlertsPanel alerts={alerts.data} expiryWarnings={expiryWarnings} className='mb-8' />
 
       {/* Tüketim alınamazsa ana sayfanın geri kalanı yine açılır */}
       {consumption.error && (
@@ -473,11 +473,12 @@ export default function Dashboard() {
               <button
                 onClick={() => {
                   dismissWarnings();
-                  // Uyarıların hepsi kanal izniyse doğrudan izin sayfasına gidilir
+                  // Kanal izni uyarısı varsa izin sayfasına, yoksa Firma Bilgilendirme'ye gidilir
+                  // (Firmam artık uyarı göstermiyor, 8 Aralık)
                   navigate(
-                    expiryWarnings.every((w) => w.kind === 'kanal')
+                    expiryWarnings.some((w) => w.kind === 'kanal')
                       ? '/panel/kanal-baglanti'
-                      : '/panel/firmam'
+                      : '/panel/firma-bilgilendirme'
                   );
                 }}
                 className='flex items-center gap-2 rounded-xl bg-brand px-5 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-dark'

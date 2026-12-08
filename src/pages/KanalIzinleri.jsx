@@ -91,7 +91,7 @@ export default function KanalIzinleri() {
                 ) : sortedData.length === 0 ? (
                   <tr>
                     <td colSpan={columnCount} className='py-12 text-center text-sm text-gray-500'>
-                      Kanal bağlantı veya deşarj izni kaydı bulunmamaktadır.
+                      Kanal bağlantı izniniz bulunmamaktadır.
                     </td>
                   </tr>
                 ) : (

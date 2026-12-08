@@ -32,9 +32,7 @@ export default function EvselAtik() {
     <div className='mx-auto max-w-7xl'>
       <div className='mb-6'>
         <h1 className='text-2xl font-bold text-gray-800'>Evsel Atık</h1>
-        <p className='mt-1 text-sm text-gray-500'>
-          Son 12 ayda sahadan alınan evsel atıklar ve irsaliyeleri.
-        </p>
+        <p className='mt-1 text-sm text-gray-500'>Evsel atık kayıtları.</p>
       </div>
 
       <div className='overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm'>

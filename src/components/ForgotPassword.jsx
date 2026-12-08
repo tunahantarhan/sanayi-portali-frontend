@@ -40,6 +40,8 @@ export default function ForgotPassword({ initialVergiNo = '', onDone, onCancel, 
     return () => clearInterval(timer);
   }, [step]);
   const resendIn = Math.max(0, Math.ceil((resendAt - now) / 1000));
+  // Dakika:saniye; "180 sn" e-postadaki "5 dakika geçerlidir" ile karışıyordu (8 Aralık)
+  const resendLabel = `${Math.floor(resendIn / 60)}:${String(resendIn % 60).padStart(2, '0')}`;
 
   const run = async (action) => {
     onError('');
@@ -78,8 +80,7 @@ export default function ForgotPassword({ initialVergiNo = '', onDone, onCancel, 
   const contact = (
     <div className='space-y-1.5 rounded-lg border border-gray-100 bg-gray-50 p-3 text-xs text-gray-600'>
       <p>
-        Kayıtlı e-posta adresinize ve telefonunuza erişiminiz yoksa Bölge Müdürlüğü ile iletişime
-        geçiniz:
+        Kayıtlı e-posta adresinize erişiminiz yoksa Bölge Müdürlüğü ile iletişime geçiniz:
       </p>
       <p className='flex items-center gap-2'>
         <Phone className='h-3.5 w-3.5 text-brand' /> {tenantConfig.contact.telefon}
@@ -140,8 +141,8 @@ export default function ForgotPassword({ initialVergiNo = '', onDone, onCancel, 
           <KeyRound className='mx-auto mb-2 h-12 w-12 text-brand' />
           <h2 className='text-lg font-semibold text-gray-800'>Şifremi Unuttum</h2>
           <p className='mt-1 text-sm text-gray-600'>
-            Vergi numaranızı giriniz. Kayıtlı e-posta adresinize ve telefonunuza şifre yenileme kodu
-            gönderilecek. Kodu girene kadar mevcut şifreniz geçerli kalır.
+            Vergi numaranızı giriniz. Başvurunuz sırasında iletmiş olduğunuz e-posta adresine şifre
+            yenileme kodu gönderilecek. Kodu girene kadar mevcut şifreniz geçerli kalır.
           </p>
         </div>
 
@@ -185,14 +186,16 @@ export default function ForgotPassword({ initialVergiNo = '', onDone, onCancel, 
         <KeyRound className='mx-auto mb-2 h-12 w-12 text-brand' />
         <h2 className='text-lg font-semibold text-gray-800'>Kodu Giriniz</h2>
         <p className='mt-1 text-sm text-gray-600'>
-          Vergi numarası sistemde kayıtlıysa e-posta ve SMS ile bir kod gönderildi. Birden fazla kod
-          istediyseniz en son geleni giriniz. Yeni şifreniz e-posta adresinize de gönderilecek.
+          {/* Metin Ahmet Bey'den (8 Aralık) */}
+          Yazmış olduğunuz vergi no {tenantConfig.name} Bölge Müdürlüğü&apos;nde kayıtlı ise,
+          başvurunuz sırasında iletmiş olduğunuz e-mail adresine kod gelecektir. Kodu lütfen ilgili
+          alana giriniz.
         </p>
       </div>
 
       <div>
-        <label htmlFor='resetKod' className='mb-1 block text-sm font-medium text-gray-700'>
-          E-postadaki Kod
+        <label htmlFor='resetKod' className='sr-only'>
+          Kod
         </label>
         <input
           id='resetKod'
@@ -224,7 +227,7 @@ export default function ForgotPassword({ initialVergiNo = '', onDone, onCancel, 
           className='inline-flex items-center text-sm font-medium text-gray-500 transition-colors hover:text-brand disabled:opacity-50 disabled:hover:text-gray-500'
         >
           <RefreshCw className='mr-2 h-4 w-4' />
-          {resendIn > 0 ? `Tekrar gönder (${resendIn} sn)` : 'Kodu Tekrar Gönder'}
+          {resendIn > 0 ? `Tekrar gönder (${resendLabel})` : 'Kodu Tekrar Gönder'}
         </button>
       </div>
 

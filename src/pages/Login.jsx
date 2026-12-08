@@ -279,7 +279,7 @@ export default function Login() {
                       giriniz.
                     </>
                   ) : (
-                    'SMS veya e-posta ile gelen 6 haneli kodu giriniz.'
+                    'E-posta ile gelen 6 haneli kodu giriniz.'
                   )}
                 </p>
               </div>

@@ -50,7 +50,7 @@ function KepList() {
   const pages = usePagination(data || []);
   if (loading) return <LoadingState text='KEP yazıları yükleniyor...' className='h-64' />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
-  if (!data.length) return <EmptyState text='Size gönderilmiş KEP yazısı bulunmamaktadır.' icon={Inbox} />;
+  if (!data.length) return <EmptyState text='Firmanıza KEP kanalıyla iletilen bilgi bulunmamaktadır.' icon={Inbox} />;
 
   return (
     <>

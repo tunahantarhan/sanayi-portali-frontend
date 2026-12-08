@@ -48,9 +48,7 @@ export default function KatiAtik() {
     <div className='mx-auto max-w-7xl'>
       <div className='mb-6'>
         <h1 className='text-2xl font-bold text-gray-800'>Katı Atık</h1>
-        <p className='mt-1 text-sm text-gray-500'>
-          Son 12 aydaki çöp toplama kayıtları ve belgeleri.
-        </p>
+        <p className='mt-1 text-sm text-gray-500'>Katı atık kayıtları.</p>
       </div>
 
       <div className='overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm'>

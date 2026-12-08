@@ -145,7 +145,7 @@ export default function Kavaleto() {
               ) : sortedData.length === 0 ? (
                 <tr>
                   <td colSpan={columnCount} className="py-12 text-center text-sm text-gray-500">
-                    Kayıtlı kavaleto / kantar sevk kaydı bulunmamaktadır.
+                    Kavaleto kaydınız bulunmamaktadır.
                   </td>
                 </tr>
               ) : (

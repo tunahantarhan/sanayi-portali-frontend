@@ -78,7 +78,7 @@ export const daysUntil = (value) => {
 
 export const formatDaysLeft = (days) => {
   if (days === null || days === undefined) return '';
-  if (days < 0) return `${Math.abs(days)} gün geçti`;
+  if (days < 0) return 'Süresi doldu'; // "659 gün geçti" anlaşılmıyordu (Ahmet Bey, 8 Aralık)
   if (days === 0) return 'Bugün sona eriyor';
   return `${days} gün kaldı`;
 };

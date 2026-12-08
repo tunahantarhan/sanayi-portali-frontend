@@ -268,6 +268,16 @@ export default function Basvurular() {
     setShowAllTypes(false);
   };
 
+  // Tür seçilince konu, türün adıyla dolar (8 Aralık). Kullanıcı konuyu kendisi değiştirdiyse
+  // tür değişse de dokunulmaz; boşsa veya önceki türün adı duruyorsa yeni türün adı yazılır.
+  const selectType = (id) =>
+    setFormData((prev) => {
+      const adOf = (turId) => typeList.find((t) => t.id === turId)?.ad || '';
+      const prevAd = adOf(prev.turId);
+      const edited = prev.konu.trim() !== '' && prev.konu !== prevAd;
+      return { ...prev, turId: id, konu: edited ? prev.konu : adOf(id).slice(0, 200) };
+    });
+
   const handleTabSwitch = (targetTab) => {
     if (targetTab === 'yeni' && submittedEvrakNo) resetWizard();
     setActiveMainTab(targetTab);
@@ -343,7 +353,7 @@ export default function Basvurular() {
                 key={type.id}
                 type={type}
                 selected={formData.turId === type.id}
-                onSelect={(id) => setFormData({ ...formData, turId: id })}
+                onSelect={selectType}
               />
             ))}
           </div>
@@ -378,18 +388,20 @@ export default function Basvurular() {
                       className='ml-2 w-full bg-transparent text-sm outline-none'
                     />
                   </div>
-                  <div className='grid max-h-80 grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-2'>
+                  <div className='scroll-area max-h-96 pr-2'>
                     {filteredOtherTypes.length === 0 ? (
                       <p className='py-4 text-sm text-gray-500'>Sonuç bulunamadı.</p>
                     ) : (
-                      filteredOtherTypes.map((type) => (
-                        <TypeOption
-                          key={type.id}
-                          type={type}
-                          selected={formData.turId === type.id}
-                          onSelect={(id) => setFormData({ ...formData, turId: id })}
-                        />
-                      ))
+                      <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
+                        {filteredOtherTypes.map((type) => (
+                          <TypeOption
+                            key={type.id}
+                            type={type}
+                            selected={formData.turId === type.id}
+                            onSelect={selectType}
+                          />
+                        ))}
+                      </div>
                     )}
                   </div>
                 </div>

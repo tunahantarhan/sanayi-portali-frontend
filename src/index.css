@@ -8,3 +8,24 @@
   --color-brand-light: 160 97 72;
   --color-brand-dark: 102 53 33;
 }
+
+/* İç kaydırma alanı: macOS'ta kaydırma çubuğu gizlendiği için alanın kaydığı fark edilmiyordu
+   (8 Aralık, Diğer başvuru türleri). Çubuk her zaman görünür. */
+@layer components {
+  .scroll-area {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(209 213 219) transparent;
+  }
+  .scroll-area::-webkit-scrollbar {
+    width: 8px;
+  }
+  .scroll-area::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background-color: rgb(209 213 219);
+  }
+  .scroll-area::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}

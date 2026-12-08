@@ -127,6 +127,14 @@ const toChartRows = (seriler) => {
   });
 };
 
+// Eksende büyük sayılar kısaltılır (1.800.000 -> "1,8 Mn"); tam değer ipucunda görünür.
+// Uzun etiketler eksen genişliğine sığmayıp baştan kesiliyordu (7 Aralık).
+const compactNumber = new Intl.NumberFormat('tr-TR', {
+  notation: 'compact',
+  maximumFractionDigits: 1,
+});
+const axisNumber = (v) => (Math.abs(v) >= 10000 ? compactNumber.format(v) : formatNumber(v));
+
 function ConsumptionChart({ type, data }) {
   const Icon = type.icon;
   const seriler = [...data.seriler].sort((a, b) => String(a.id).localeCompare(String(b.id)));
@@ -177,7 +185,7 @@ function ConsumptionChart({ type, data }) {
               axisLine={false}
               tickLine={false}
               tick={{ fill: '#9ca3af', fontSize: 11 }}
-              tickFormatter={(v) => formatNumber(v)}
+              tickFormatter={axisNumber}
             />
             <Tooltip
               formatter={(v, name) => [unit(v), name]}

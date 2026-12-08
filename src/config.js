@@ -91,13 +91,8 @@ export const tenantConfig = {
       requires: ['kanalIzinleri'],
       keywords: ['kanal bağlantı izni', 'deşarj', 'kalite kontrol', 'izin belgesi', 'kalan gün'],
     },
-    {
-      to: '/panel/kavaleto',
-      label: 'Kavaleto İşlemleri',
-      icon: 'truck',
-      requires: ['kavaleto'],
-      keywords: ['araç', 'nakliye'],
-    },
+    // Kavaleto menüden kaldırıldı, katı atıkla aynı iş (8 Aralık). Sayfa duruyor; geri açmak için:
+    // { to: '/panel/kavaleto', label: 'Kavaleto İşlemleri', icon: 'truck', requires: ['kavaleto'] }
     {
       to: '/panel/evsel-atik',
       label: 'Evsel Atık',
@@ -129,13 +124,7 @@ export const tenantConfig = {
       to: '/panel/firmam',
       label: 'Firmam',
       icon: 'building',
-      keywords: ['firma', 'teminat', 'parsel', 'tesisat', 'nace', 'yetkili', 'iletişim'],
-    },
-    {
-      href: 'https://ideriosb.org.tr',
-      label: 'Aranan Eleman',
-      icon: 'briefcase',
-      keywords: ['iş ilanı', 'personel', 'kariyer'],
+      keywords: ['firma', 'parsel', 'nace', 'yetkili', 'iletişim'],
     },
   ],
 

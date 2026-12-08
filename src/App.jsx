@@ -16,7 +16,6 @@ const Faturalar = lazy(() => import('./pages/Faturalar'));
 const FirmaBilgilendirme = lazy(() => import('./pages/FirmaBilgilendirme'));
 const KanalIzinleri = lazy(() => import('./pages/KanalIzinleri'));
 const Basvurular = lazy(() => import('./pages/Basvurular'));
-const Kavaleto = lazy(() => import('./pages/Kavaleto'));
 const EvselAtik = lazy(() => import('./pages/EvselAtik'));
 const KatiAtik = lazy(() => import('./pages/KatiAtik'));
 const Firmam = lazy(() => import('./pages/Firmam'));
@@ -49,7 +48,6 @@ function App() {
             <Route path='hesap-durumu' element={<OldAccountRedirect />} />
             <Route path='kanal-baglanti' element={<KanalIzinleri />} />
             <Route path='basvurular' element={<Basvurular />} />
-            <Route path='kavaleto' element={<Kavaleto />} />
             <Route path='evsel-atik' element={<EvselAtik />} />
             <Route path='kati-atik' element={<KatiAtik />} />
             <Route path='bilgilendirmeler' element={<Bilgilendirmeler />} />

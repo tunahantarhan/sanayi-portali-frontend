@@ -9,7 +9,7 @@ import Pagination from '../components/ui/Pagination';
 import FileLink from '../components/ui/FileLink';
 import { ErrorState } from '../components/ui/PageState';
 import { daysUntil, formatDate, formatDaysLeft, toTimestamp } from '../utils/format';
-import { expiryTone } from '../utils/warnings';
+import { expiryTone, hasValidKanalIzni } from '../utils/warnings';
 import { sortList, nextSort } from '../utils/sort';
 
 // Kanal Bağlantı İzni (5 Aralık, Ahmet Bey): kanal bağlantı ve deşarj (kalite kontrol vb.) izin
@@ -33,6 +33,8 @@ export default function KanalIzinleri() {
   const pages = usePagination(sortedData, `${sortConfig.key}|${sortConfig.direction}`);
   const onSort = (key) => setSortConfig(nextSort(sortConfig, key));
   const hasBitis = (data || []).some((k) => k.bitisTarihi);
+  // Geçerli bir izin varsa süresi dolmuş eski izinler uyarı rengiyle değil gri gösterilir.
+  const hasValid = hasValidKanalIzni(data);
   const columnCount = hasBitis ? 7 : 6;
 
   return (
@@ -97,7 +99,13 @@ export default function KanalIzinleri() {
                 ) : (
                   pages.pageItems.map((k) => {
                     const days = daysUntil(k.bitisTarihi);
-                    const tone = expiryTone(days, tenantConfig.warningThresholdDays.kanalIzni);
+                    const tone =
+                      hasValid && days !== null && days < 0
+                        ? {
+                            text: 'text-gray-500',
+                            badge: 'bg-gray-100 text-gray-600 ring-gray-500/20',
+                          }
+                        : expiryTone(days, tenantConfig.warningThresholdDays.kanalIzni);
                     return (
                       <tr key={k.id} className='transition-colors hover:bg-gray-50/50'>
                         <td className='px-6 py-4 text-sm font-semibold text-gray-900'>

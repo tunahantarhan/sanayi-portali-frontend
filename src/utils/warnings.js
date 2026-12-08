@@ -43,6 +43,14 @@ export const currentKanalIzinleri = (izinler) => {
   return [...byTur.values()];
 };
 
+// Süresi geçmemiş bir kanal izni var mı? Varsa eski izinlerin "süresi doldu" uyarısı çıkmaz
+// (8 Aralık): yeni izin alınmış demektir. Geçerli izin yoksa en son dolanın uyarısı çıkar.
+export const hasValidKanalIzni = (izinler) =>
+  (izinler || []).some((k) => {
+    const days = daysUntil(k.bitisTarihi);
+    return days !== null && days >= 0;
+  });
+
 // Firma profilindeki teminatlardan ve kanal izinlerinden süresi yaklaşan/geçen uyarıları üretir.
 // Eşikler config'tedir (warningThresholdDays). Uyarı yoksa boş dizi döner.
 export const buildExpiryWarnings = (profile, kanalIzinleri) => {
@@ -63,8 +71,10 @@ export const buildExpiryWarnings = (profile, kanalIzinleri) => {
     }
   });
 
+  const kanalGecerli = hasValidKanalIzni(kanalIzinleri);
   currentKanalIzinleri(kanalIzinleri).forEach((k) => {
     const days = daysUntil(k.bitisTarihi);
+    if (days !== null && days < 0 && kanalGecerli) return;
     if (days !== null && days <= kanalDays) {
       warnings.push({
         id: `kanal-${k.id}`,

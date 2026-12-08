@@ -1063,6 +1063,18 @@ export const findLogoInvoice = (body, faturaNo) =>
 //      form }] }
 const kanalOnaylari = (k) => [k.onay_1, k.onay_2, k.onay_3].map(isoDay).filter(Boolean).sort();
 
+// İzin onaydan itibaren 3 yıl geçerlidir (8 Aralık). ERP bitiş tarihi göndermezse onay tarihinden
+// hesaplanır; ERP'deki eski kayıtlar gibi bir gün eksiğiyle (18.02.2024 onay -> 17.02.2027).
+const KANAL_IZNI_GECERLILIK_YIL = 3;
+const kanalBitis = (onay) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(onay || '');
+  if (!m) return null;
+  const d = new Date(
+    Date.UTC(Number(m[1]) + KANAL_IZNI_GECERLILIK_YIL, Number(m[2]) - 1, Number(m[3]) - 1)
+  );
+  return d.toISOString().slice(0, 10);
+};
+
 export const mapKanalIzinleri = (records) => ({
   data: (Array.isArray(records) ? records : [])
     .filter((k) => kanalOnaylari(k).length === 3)
@@ -1075,7 +1087,7 @@ export const mapKanalIzinleri = (records) => ({
       durumText: k.durum_label || null,
       basvuruTarihi: isoDay(k.created_at),
       onayTarihi: kanalOnaylari(k)[2],
-      bitisTarihi: isoDay(k.bitis_tarihi),
+      bitisTarihi: isoDay(k.bitis_tarihi) || kanalBitis(kanalOnaylari(k)[2]),
       form: k.has_form === true || Number(k.has_form) === 1,
     })),
 });

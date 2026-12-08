@@ -216,7 +216,14 @@ export default function Basvurular() {
   const selectedType = typeList.find((t) => t.id === formData.turId);
   const selectedIsOther = otherTypes.some((t) => t.id === formData.turId);
 
-  const appList = useMemo(() => applications.data || [], [applications.data]);
+  const appList = useMemo(() => {
+    const fromYear = tenantConfig.applicationsFromYear;
+    const list = applications.data || [];
+    if (!fromYear) return list;
+    return list.filter(
+      (a) => a.durum !== 'kapali' || !a.tarih || new Date(a.tarih).getFullYear() >= fromYear
+    );
+  }, [applications.data]);
   const channelList = useMemo(
     () => appList.filter((a) => inChannelTab(a, channelTab)),
     [appList, channelTab]

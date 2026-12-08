@@ -168,6 +168,10 @@ export const tenantConfig = {
     { key: 'eksik_teminat', label: 'Teminat Eksikliği' },
   ],
 
+  // Başvuru & Evrak Takip'te bu yıldan eski kapanmış evraklar gösterilmez (Ahmet Bey, 8 Aralık:
+  // "2023 yılına gerek yok"). Açık evraklar yılına bakılmadan görünür. null: hepsi gösterilir.
+  applicationsFromYear: 2024,
+
   // Her sayfanın altında gösterilen not (Ahmet Bey, 27 Kasım). Boş bırakılırsa gösterilmez.
   footerNote: 'İDOSB Bölge Müdürlüğü kayıtları esastır.',
 

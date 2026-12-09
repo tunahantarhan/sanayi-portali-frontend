@@ -4,6 +4,7 @@
 
 import firmaLogo from './assets/firma-logo.png';
 import firmaLogoAcik from './assets/firma-logo-acik.png';
+import favicon from './assets/favicon.png';
 
 export const tenantConfig = {
   name: 'İDOSB',
@@ -13,6 +14,8 @@ export const tenantConfig = {
   // beyaza çevrilir. İDOSB'de düz beyaza çevirince deri şeklindeki "O" kayboluyordu; bu sürümde
   // deri yarı saydam, harfler beyaz (8 Aralık, Ahmet Bey "O harfini neden yuttuk").
   logoLight: firmaLogoAcik,
+  // Tarayıcı sekmesindeki ikon: logodaki deri şekli, kare kesilmiş hali.
+  favicon,
 
   // Ana tema rengi. Tailwind'deki `brand` rengi bu değerden CSS değişkeni olarak üretilir
   // (bkz. src/theme.js), ayrıca elle eşitlemeye gerek yoktur.

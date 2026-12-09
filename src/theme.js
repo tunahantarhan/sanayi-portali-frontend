@@ -21,4 +21,15 @@ export const applyTheme = () => {
   root.style.setProperty('--color-brand-light', hexToRgbChannels(primaryLight || primary));
   root.style.setProperty('--color-brand-dark', hexToRgbChannels(primaryDark || primary));
   document.title = `${tenantConfig.name} Sanayici Portalı`;
+
+  if (tenantConfig.favicon) {
+    let link = document.querySelector("link[rel='icon']");
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.type = 'image/png';
+    link.href = tenantConfig.favicon;
+  }
 };

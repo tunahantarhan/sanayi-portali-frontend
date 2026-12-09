@@ -15,7 +15,8 @@ export default defineConfig([
       reactRefresh.configs.vite,
     ],
     languageOptions: {
-      globals: globals.browser,
+      // __APP_VERSION__ ve __APP_BUILD__ build sırasında yazılır (vite.config.js `define`)
+      globals: { ...globals.browser, __APP_VERSION__: 'readonly', __APP_BUILD__: 'readonly' },
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
   },

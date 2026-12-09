@@ -60,6 +60,8 @@ Kontrol için sunucuda `http://localhost:8080` açılır. Hata olursa `C:\inetpu
 
 ## Güncelleme
 
+Paketten önce `package.json` içindeki sürüm artırılır (`npm version patch --no-git-tag-version`, 1.0.1 → 1.0.2). Sürüm ve derleme zamanı giriş ekranının altında ve panelin alt bilgisinde görünür; kullanıcı sayfasının güncel olup olmadığını buradan anlar. Kurulumdan sonra açık kalan sekmelerde "yeni sürüm yayınlandı, sayfayı yenileyiniz" bildirimi çıkar (10 dakika içinde ya da sekmeye dönüldüğünde).
+
 `portal.env`, `logs` ve `Faturalar` korunur, yalnızca uygulama klasörü yenilenir. Zip önce sunucuya kopyalanır: `\\tsclient` üzerinden doğrudan açarken bağlantı kesilirse `Expand-Archive` yarıda kalıp açtıklarını geri siliyor ve `app` klasörü boş kalıyordu (7 Aralık). Kopyalama başarısız olursa sonraki satırlar çalıştırılmaz, site eski sürümle açık kalır:
 
 ```powershell

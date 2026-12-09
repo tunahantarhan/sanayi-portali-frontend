@@ -18,6 +18,7 @@ import { login, verifyCode, resendCode } from '../services/api';
 import { isMockFor } from '../services/http';
 import ForgotPassword from '../components/ForgotPassword';
 import Modal from '../components/ui/Modal';
+import { VERSION_LABEL } from '../version';
 
 const PASSWORD_RESET = tenantConfig.features.passwordReset;
 
@@ -342,6 +343,8 @@ export default function Login() {
               )}
             </form>
           )}
+
+          <p className='mt-8 text-center text-xs text-gray-400'>{VERSION_LABEL}</p>
         </div>
       </div>
       {showForgot && !PASSWORD_RESET && (

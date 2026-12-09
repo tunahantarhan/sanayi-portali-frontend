@@ -5,6 +5,7 @@ import RequireAuth from './auth/RequireAuth';
 import Login from './pages/Login';
 import NotFound from './pages/NotFound';
 import Layout from './components/Layout';
+import UpdateNotice from './components/UpdateNotice';
 
 // Uygulama VITE_BASE_PATH altında yayınlanır (ör. /sanayi-portali-frontend/ veya /).
 // Sunucu, bilinmeyen adreslerde index.html döndürür (IIS: public/web.config, Pages: 404.html).
@@ -56,6 +57,7 @@ function App() {
           <Route path='*' element={<NotFound />} />
         </Routes>
       </Router>
+      <UpdateNotice />
     </AuthProvider>
   );
 }

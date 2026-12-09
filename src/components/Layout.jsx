@@ -32,6 +32,7 @@ import { visibleMenu, isPathHidden } from '../utils/availability';
 import { LoadingState, EmptyState } from './ui/PageState';
 import QuickSearch from './QuickSearch';
 import ChangePasswordModal from './ChangePasswordModal';
+import { APP_VERSION, VERSION_LABEL } from '../version';
 
 const firmaLogo = tenantConfig.logo;
 
@@ -605,7 +606,7 @@ export default function Layout() {
                   <span>•</span>
                 </span>
               ))}
-              <span className="rounded bg-gray-200/60 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">v1.0.0</span>
+              <span title={VERSION_LABEL} className="rounded bg-gray-200/60 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">v{APP_VERSION}</span>
             </div>
             </div>
           </footer>

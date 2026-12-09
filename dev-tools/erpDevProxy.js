@@ -57,10 +57,11 @@ import { loadInvoices, loadKavaleto, sendInvoicePdf, sendKavaletoPdf } from './i
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const COOKIE = 'portal_dev_sid';
 
-// Doğrulama kodu kademeli süreyle geçerlidir: ilk kod 3 dk, yeniden istenen her kod 5 dk
-// (kullanıcı, 2 Aralık; ERP e-postasındaki süre de buna göre yazılmalı). Yeni kod ancak geçerli
-// kodun süresi dolunca istenebilir. Önceki kural: bekleme 1/3/5 dk, kod 5 dk.
-const OTP_STEPS_SEC = [180, 300];
+// Doğrulama kodunun geçerlilik süresi; dizi kademeli süreye izin verir (n. kod n. değer, sonrakiler
+// son değer). Her kod 5 dk: e-posta geç gelince 3 dk'lık ilk kodun süresi doluyordu (9 Aralık,
+// Saed Bey "en az 5 dk"). Yeni kod ancak geçerli kodun süresi dolunca istenebilir.
+// Önceki kurallar: ilk kod 3 dk + sonrakiler 5 dk (2 Aralık); bekleme 1/3/5 dk, kod 5 dk.
+const OTP_STEPS_SEC = [300];
 const otpSec = (sendCount) => OTP_STEPS_SEC[Math.min(sendCount - 1, OTP_STEPS_SEC.length - 1)];
 const PENDING_TTL_MS = 15 * 60 * 1000;
 

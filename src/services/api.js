@@ -16,8 +16,8 @@ const CODE_REQUEST = { timeout: 75000 };
 // ---- Giriş ----
 
 // POST /api/auth/login  { vergiNo, sifre } -> { kanal, hedef, gecerlilikSn, yeniKodSn }
-// gecerlilikSn: kodun geçerliliği, yeniKodSn: yeni kod istemek için bekleme. Şu an ikisi aynı ve
-// kademeli: ilk kod 180 sn, yeniden istenen her kod 300 sn.
+// gecerlilikSn: kodun geçerliliği, yeniKodSn: yeni kod istemek için bekleme. Şu an ikisi aynı:
+// her kod 300 sn.
 // 429: TOO_MANY_ATTEMPTS (kısa sürede çok fazla deneme; mesaj bekleme süresini yazar).
 export const login = (vergiNo, sifre) =>
   isMockFor('auth')

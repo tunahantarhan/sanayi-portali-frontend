@@ -51,7 +51,7 @@ const storage = {
 let pendingLogin = null; // { vergiNo, sendCount }
 let lastCodeSentAt = 0;
 
-// Kodun geçerliliği ve yeni kod beklemesi kademeli: ilk kod 180 sn, sonrakiler 300 sn (config.otpStepsSec).
+// Kodun geçerliliği ve yeni kod beklemesi config.otpStepsSec'ten gelir (şu an her kod 300 sn).
 const otpSec = () => {
   const steps = tenantConfig.otpStepsSec;
   return steps[Math.min((pendingLogin?.sendCount || 1) - 1, steps.length - 1)];

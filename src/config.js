@@ -52,10 +52,10 @@ export const tenantConfig = {
     kanalIzni: 30,
   },
 
-  // Doğrulama kodunun geçerlilik süresi (sn): ilk kod 3 dk, yeniden istenen her kod 5 dk (2 Aralık).
-  // Yeni kod, geçerli kodun süresi dolunca istenebilir. Backend `gecerlilikSn` ve `yeniKodSn`
-  // gönderirse onlar önceliklidir.
-  otpStepsSec: [180, 300],
+  // Doğrulama kodunun geçerlilik süresi (sn). Dizi kademeli süreye izin verir (n. kod n. değer,
+  // sonrakiler son değer); şu an her kod 5 dk (9 Aralık, e-posta gecikmesi). Yeni kod, geçerli
+  // kodun süresi dolunca istenebilir. Backend `gecerlilikSn` ve `yeniKodSn` gönderirse onlar önceliklidir.
+  otpStepsSec: [300],
 
   // Yan menü. `to` iç sayfa, `href` dış bağlantıdır. `icon` değerleri Layout.jsx'teki ikon listesindedir.
   // `keywords`: üst bardaki aramada sayfayı bulduran ek kelimeler.

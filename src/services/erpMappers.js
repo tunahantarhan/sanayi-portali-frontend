@@ -216,6 +216,24 @@ export const mapAlerts = ({ borc = [], et = [], dbs = [] }) => {
 
 // Dosya türü: 1 Gelen Evrak (firmanın talebi), 2 Giden Evrak (OSB'nin cevabı).
 const GIDEN_EVRAK = 2;
+const isGiden = (d) => Number(d.evrak_tipi) === GIDEN_EVRAK;
+
+// OSB'nin (ERP'nin) giden dosyası yalnızca gönderme türü doluysa gösterilir; hangisi olduğu
+// önemli değil (kargo/kurye, ıslak imza, e-imza/KEP, elden, e-mail). Gönderme türü boş giden dosya
+// listelenmez. Firmanın verdiği gelen dosyalarda gönderme türüne bakılmaz (10 Aralık, kullanıcı).
+const hasGondermeTuru = (d) =>
+  String(d.gonderme_turu_text ?? '').trim() !== '' ||
+  (d.gonderme_turu != null && d.gonderme_turu !== '' && Number(d.gonderme_turu) !== 0);
+// Word ve Excel dosyaları düzenlenebilir taslaktır, imza taşımaz; firmaya gösterilmez (10 Aralık,
+// sunucuda bir evrakta üzerinde hiçbir işlem olmayan .docx görüldü). PDF ve görseller kalır.
+const OFFICE_MIMES = new Set([
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel',
+]);
+const isAvailable = (d) => !d.bulunamadi && d.detay_id != null && !OFFICE_MIMES.has(d.mime);
+const isVisibleFile = (d) => isAvailable(d) && (!isGiden(d) || hasGondermeTuru(d));
 
 // Durum ERP'deki durumdur: KAPANDI/KAPALI ise "kapali", diğer her durumda "islemde" (ekranda Açık).
 // Kapanan evrakın gün sayısı her zaman 0 (Ahmet Bey, 27 Kasım). Gideni olan evrak ERP'de açık
@@ -233,17 +251,16 @@ const MIME_EXT = {
   'application/msword': 'doc',
 };
 
-// Tüm indirilebilir dosyalar; sözleşmedeki dosya id'si ERP'nin detay id'sidir.
-// Gönderme türü (elden, ıslak imza, kargo) portalde gösterilmez (Ahmet Bey, 27 Kasım).
+// Firmaya gösterilen dosyalar: firmanın kendi verdiği (gelen) dosyalar ve OSB'nin gönderme türü dolu
+// giden dosyaları (10 Aralık; kanal izni de aynı listeyi kullanır). İndirme yalnızca bunlara izinlidir.
+// Sözleşmedeki dosya id'si ERP'nin detay id'sidir. Gönderme türü ekranda yazılmaz (Ahmet Bey, 27 Kasım).
 export const applicationFiles = (k) =>
-  (k.dosyalar || [])
-    .filter((d) => !d.bulunamadi && d.detay_id != null)
-    .map((d) => ({
-      id: String(d.detay_id),
-      mime: d.mime,
-      boyut: num(d.boyut),
-      cevap: Number(d.evrak_tipi) === GIDEN_EVRAK,
-    }));
+  (k.dosyalar || []).filter(isVisibleFile).map((d) => ({
+    id: String(d.detay_id),
+    mime: d.mime,
+    boyut: num(d.boyut),
+    cevap: isGiden(d),
+  }));
 
 // Dosya adı gelmediği için kaydın içindeki sıradan ad üretilir: "EK-1.pdf" (ekranda da EK-1, EK-2).
 const toApplicationFile = ({ id, mime, boyut }, i) => {

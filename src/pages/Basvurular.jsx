@@ -56,7 +56,6 @@ const SORTERS = {
   evrakTipi: (a) => a.evrakTipi,
   tarih: (a) => toTimestamp(a.tarih),
   durum: (a) => a.durum,
-  gun: (a) => a.gun ?? -1,
 };
 
 // Takip listesinin sekmeleri: firmanın kendi başvuruları (portal + dilekçe) ve OSB'nin firmanın
@@ -733,14 +732,6 @@ export default function Basvurular() {
                         >
                           Durum
                         </SortableTh>
-                        <SortableTh
-                          k='gun'
-                          sortConfig={sortConfig}
-                          onSort={(k) => setSortConfig(nextSort(sortConfig, k))}
-                          align='right'
-                        >
-                          Gün
-                        </SortableTh>
                         <th
                           scope='col'
                           className='px-6 py-4 text-left text-sm font-semibold text-gray-900'
@@ -752,7 +743,7 @@ export default function Basvurular() {
                     <tbody className='divide-y divide-gray-100 bg-white'>
                       {applications.loading ? (
                         <tr>
-                          <td colSpan={6} className='py-12 text-center text-sm text-gray-500'>
+                          <td colSpan={5} className='py-12 text-center text-sm text-gray-500'>
                             <div className='flex items-center justify-center gap-2'>
                               <Loader2 className='h-5 w-5 animate-spin text-brand' />
                               <span>Başvurular yükleniyor...</span>
@@ -761,7 +752,7 @@ export default function Basvurular() {
                         </tr>
                       ) : visibleApplications.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className='py-12 text-center text-sm text-gray-500'>
+                          <td colSpan={5} className='py-12 text-center text-sm text-gray-500'>
                             {isOsbTab
                               ? "OSB'den gelen evrak bulunmamaktadır."
                               : 'Kayıtlı evrak bulunmamaktadır.'}
@@ -794,10 +785,7 @@ export default function Basvurular() {
                             <td className='whitespace-nowrap px-6 py-4'>
                               <StatusBadge status={app.durum} />
                             </td>
-                            {/* Kapanan evrakta gün her zaman 0 (Ahmet Bey, 27 Kasım) */}
-                            <td className='whitespace-nowrap px-6 py-4 text-right text-sm tabular-nums text-gray-600'>
-                              {app.gun ?? '—'}
-                            </td>
+                            {/* Gün sütunu kaldırıldı (10 Aralık); `gun` sözleşmede duruyor. */}
                             {/* Talep ve cevap ayrı sütunlarda değil: ERP'deki dosya türü (gelen/giden)
                                 eski kayıtlarda güvenilir değil, firmanın formu "cevap", OSB'nin yazısı
                                 "talep" altında görünüyordu (26 Kasım). Yön netleşince ayrılabilir. */}

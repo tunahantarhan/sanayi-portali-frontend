@@ -447,7 +447,8 @@ async function submitApplication(ctx, firm, req, res) {
   if (!inRange(konu, SUBMIT.konu)) errors.push('Konu 3-200 karakter olmalıdır.');
   if (!inRange(detay, SUBMIT.detay)) errors.push('Açıklama 10-4000 karakter olmalıdır.');
   if (!files.length) errors.push('En az bir dosya ekleyiniz.');
-  if (files.length > SUBMIT.maxFiles) errors.push(`En fazla ${SUBMIT.maxFiles} dosya yüklenebilir.`);
+  if (files.length > SUBMIT.maxFiles)
+    errors.push(`En fazla ${SUBMIT.maxFiles} dosya yüklenebilir.`);
   for (const file of files.slice(0, SUBMIT.maxFiles)) {
     const fileError = await checkSubmitFile(file);
     if (fileError) errors.push(fileError);
@@ -637,7 +638,9 @@ async function loadConsumption(ctx, firm) {
   // Servis biçimi değişirse fark edilsin diye yalnızca alan adları ve hizmet kodları yazılır.
   const [first] = logoInvoices(body);
   if (!first && body && typeof body === 'object' && !Array.isArray(body)) {
-    ctx.log(`fatura-rapor: fatura listesi bulunamadı | gelen alanlar: ${Object.keys(body).join(', ')}`);
+    ctx.log(
+      `fatura-rapor: fatura listesi bulunamadı | gelen alanlar: ${Object.keys(body).join(', ')}`
+    );
   }
   const logNew = (codes, text) => {
     const yeni = codes.filter((k) => !loggedConsumptionCodes.has(`${text}:${k}`));
@@ -823,7 +826,9 @@ async function loadFirmProfile(ctx, firm) {
     const { status, body } = await callErp(ctx, SANAYICI(firmaId));
     if (status < 400 && sanayiciRecords(body).length) return mapSanayiciProfile(body, firm.vergiNo);
     const alanlar = body && typeof body === 'object' ? Object.keys(body).join(', ') : '';
-    ctx.log(`sanayici-bilgileri: ${status}, kayıt yok (alanlar: ${alanlar}); eski detay servisi kullanıldı`);
+    ctx.log(
+      `sanayici-bilgileri: ${status}, kayıt yok (alanlar: ${alanlar}); eski detay servisi kullanıldı`
+    );
   }
   return mapFirmProfile(await getErpJson(ctx, FIRMA_DETAY(firm.vergiNo)), firm.vergiNo);
 }
@@ -831,7 +836,8 @@ async function loadFirmProfile(ctx, firm) {
 // Kazı formları ilgili evrakın satırında gösterilir (ayrı ekran yok, Ahmet Bey 27 Kasım).
 const KAZI = {
   list: (firmaId) => `/api/v1/kazi-formlari/${firmaId}`,
-  file: (id, firmaId) => `/api/v1/kazi-formlari-dosya/${id}?firma_id=${encodeURIComponent(firmaId)}`,
+  file: (id, firmaId) =>
+    `/api/v1/kazi-formlari-dosya/${id}?firma_id=${encodeURIComponent(firmaId)}`,
 };
 
 async function loadApplications(ctx, firm) {
@@ -951,7 +957,9 @@ const parseTestFirms = (value) =>
     (value || '')
       .split(',')
       .map((pair) => pair.split('=').map((x) => x.trim()))
-      .filter(([k, v]) => (ALERT_SOURCES[k] || k === 'evrak' || k === 'kep') && /^\d+$/.test(v || ''))
+      .filter(
+        ([k, v]) => (ALERT_SOURCES[k] || k === 'evrak' || k === 'kep') && /^\d+$/.test(v || '')
+      )
   );
 
 const firmaIdFor = (ctx, firm, source) => ctx.testFirms[source] || firm?.firmaId || null;
@@ -1193,13 +1201,13 @@ const codeNotSent = (res, status) =>
         'Doğrulama kodu gönderimi gecikti. Kod e-postanıza ulaştıysa birkaç dakika sonra tekrar giriş yapınız.'
       )
     : status === 429
-    ? sendError(
-        res,
-        429,
-        'OTP_TOO_EARLY',
-        'Yeni kod istemek için lütfen biraz bekleyip tekrar deneyiniz.'
-      )
-    : sendError(res, 502, 'ERP_ERROR', 'Kod gönderilemedi. Lütfen tekrar deneyiniz.');
+      ? sendError(
+          res,
+          429,
+          'OTP_TOO_EARLY',
+          'Yeni kod istemek için lütfen biraz bekleyip tekrar deneyiniz.'
+        )
+      : sendError(res, 502, 'ERP_ERROR', 'Kod gönderilemedi. Lütfen tekrar deneyiniz.');
 const isOk = (status) => status >= 200 && status < 300;
 // Yanlış şifre 401/422, kayıtsız vergi no başka bir 4xx dönebiliyor (4 Aralık). Hepsi aynı mesajı
 // alır; böylece portal üzerinden hangi vergi numarasının kayıtlı olduğu anlaşılmaz.
@@ -1252,7 +1260,8 @@ async function callPasswordErp(ctx, action, body, { withBody = false } = {}) {
   const { status, body: resBody } = result;
   const detail =
     resBody?.message || resBody?.error?.message || resBody?.data?.message || resBody?.yanitMetni;
-  const fields = resBody?.errors && typeof resBody.errors === 'object' ? Object.keys(resBody.errors) : [];
+  const fields =
+    resBody?.errors && typeof resBody.errors === 'object' ? Object.keys(resBody.errors) : [];
   // Yanıtın alan adları (değerleri değil) da yazılır; yeni şifrenin hangi alanda döndüğü buradan
   // anlaşılır. Şifre değerleri hiçbir zaman loga yazılmaz.
   const keysOf = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.keys(o) : []);
@@ -1746,7 +1755,17 @@ const EXPECTED_FIELDS = {
   ],
   borc: ['id', 'tarih', 'cari_no', 'veri', 'bakiye', 'finans', 'evrak_sayi', 'dosyalar'],
   dbs: ['id', 'tarih', 'cari_no', 'veri', 'dbs', 'evrak_sayi', 'dosyalar'],
-  evrak: ['id', 'evrak_no', 'evrak_konusu', 'evrak_tipi_isim', 'durum_text', 'gun', 'gelen_t', 'sportal_gelen', 'dosyalar'],
+  evrak: [
+    'id',
+    'evrak_no',
+    'evrak_konusu',
+    'evrak_tipi_isim',
+    'durum_text',
+    'gun',
+    'gelen_t',
+    'sportal_gelen',
+    'dosyalar',
+  ],
   kep: ['id', 'konu', 'tarih', 'g_turu_text', 'durum_text', 'created_at', 'metin_text', 'dosyalar'],
   kazi: ['id', 'id_c_evrakyonetim', 'has_form', 'flags', 'created_at'],
 };
@@ -1967,7 +1986,8 @@ export function createErpHandler(
     const isSubmit = req.method === 'POST' && pathname === '/api/applications';
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
-    const invoiceDoc = invoiceDir && /^\/api\/invoices\/logo\/([A-Za-z0-9]{1,40})\/belge$/.exec(pathname);
+    const invoiceDoc =
+      invoiceDir && /^\/api\/invoices\/logo\/([A-Za-z0-9]{1,40})\/belge$/.exec(pathname);
     // Kavaleto kayıtları aynı klasördeki KAV dosyalarından (invoiceFolder.js)
     const kavaletoList = Boolean(invoiceDir) && pathname === '/api/kavaleto';
     const kavaletoPdf = invoiceDir && /^\/api\/kavaleto\/([a-f0-9]{20})\/pdf$/.exec(pathname);
@@ -2115,7 +2135,8 @@ export function createErpHandler(
       }
       if (invoiceList || invoicePdf || invoiceDoc) {
         if (!firm?.vergiNo) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
-        if (invoiceList) return sendJson(res, 200, await loadInvoicesWithLogo(ctx, firm, invoiceDir));
+        if (invoiceList)
+          return sendJson(res, 200, await loadInvoicesWithLogo(ctx, firm, invoiceDir));
         if (invoiceDoc) {
           const print = new URLSearchParams((req.url || '').split('?')[1]).get('yazdir') === '1';
           return await sendInvoiceDocument(ctx, firm, invoiceDoc[1], res, print);

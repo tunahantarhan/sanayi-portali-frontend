@@ -787,6 +787,11 @@ const rawLogoInvoices = (body, depth) => {
 
 export const logoInvoices = (body) => rawLogoInvoices(body, 0).map(mergeSplitLines);
 
+// Birden fazla firma kaydının fatura-rapor yanıtları tek listeye toplanır (10 Aralık: her parsel ayrı
+// kayıt ve ayrı cari; klasördeki PDF'ler vergi no'ya göre hepsini içeriyor). Sonuç bir body gibi
+// logoInvoices/withLogoInvoices'a verilebilir.
+export const mergeLogoBodies = (bodies) => bodies.flatMap((b) => rawLogoInvoices(b, 0));
+
 const monthKey = (date) => {
   const ay = String(date ?? '').slice(0, 7);
   return /^\d{4}-\d{2}$/.test(ay) ? ay : null;
@@ -1031,7 +1036,9 @@ const sameAmount = (a, b) => a != null && b != null && a > 0 && Math.abs(a - b) 
 // Önce tutar: klasördeki tutar (KDV dahil) Logo fatura toplamıyla aynıysa o fatura (4 Aralık: aynı
 // gün aynı tesisatta iki fatura olan ayda tesisat/tür yetmiyordu); tutarla eşleşen Logo faturası
 // başka bir klasör faturasına tutarla verilmez. Sonra tesisat ve tür: elektrik ve doğalgaz tek
-// faturada olduğundan ELK ve GAZ PDF'leri aynı Logo faturasına bağlanabilir.
+// faturada olduğundan ELK ve GAZ PDF'leri aynı Logo faturasına bağlanabilir. Tesisat hiçbir faturada
+// yoksa yalnızca tutarla eşleşmemiş faturalar aday olur (10 Aralık: başka parselin 1.053,96'lık
+// PDF'i, bu kaydın tutarla eşleşmiş 138.384,82'lik faturasına bağlanıyordu).
 export const matchLogoInvoices = (folderInvoices, body) => {
   const byDate = new Map();
   for (const f of uniqueLogoInvoices(body)) {
@@ -1056,7 +1063,7 @@ export const matchLogoInvoices = (folderInvoices, body) => {
     const tesisat = normTesisat(inv.tesisatNo);
     let adaylar = tesisat ? ayniGun.filter((f) => f.tesisatlar.has(tesisat)) : [];
     if (adaylar.length > 1) adaylar = tipUyar(adaylar);
-    if (!adaylar.length) adaylar = tipUyar(ayniGun);
+    if (!adaylar.length) adaylar = tipUyar(ayniGun.filter((f) => !used.has(f.faturaNo)));
     if (adaylar.length === 1) result.set(inv.id, adaylar[0]);
   }
   return result;

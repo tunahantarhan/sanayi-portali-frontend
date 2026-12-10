@@ -51,6 +51,7 @@ import {
   unmappedConsumptionCodes,
   withKaziForms,
   withLogoInvoices,
+  mergeLogoBodies,
 } from '../src/services/erpMappers.js';
 import { loadInvoices, loadKavaleto, sendInvoicePdf, sendKavaletoPdf } from './invoiceFolder.js';
 
@@ -700,19 +701,35 @@ const ebelgeHeaders = (html, printNonce) => {
 // GET /api/invoices: klasör listesi + eşleşen faturalarda faturaNo, sonOdeme, belge ve kalemler;
 // eşleşmeyen Logo faturaları tip ILAVE satırı (İlave Faturalar sekmesi). erpMappers.withLogoInvoices
 // fatura-rapor yanıt vermezse liste klasördeki haliyle döner.
+// Klasördeki PDF'ler vergi numarasına göre okunduğu için bütün kayıtların faturalarını içerir; Logo
+// faturaları da bütün kayıtlardan alınır, yoksa başka parselin PDF'i seçili kaydın faturasına
+// bağlanıyordu (10 Aralık, 8 kayıtlı bir firma). Her fatura, belgesini almak için kendi kaydını bilir.
+async function loadLogoBodies(ctx, firm) {
+  const results = await Promise.all(
+    recordsOf(ctx, firm).map(async ({ firm: f }) => {
+      const firmaId = firmaIdFor(ctx, f, 'evrak');
+      if (!firmaId) return null;
+      try {
+        return { firmaId, body: await getErpJson(ctx, FATURA_RAPOR(firmaId)) };
+      } catch (err) {
+        ctx.log(`faturalar: fatura-rapor alınamadı (firma ${firmaId}: ${err.message})`);
+        return null;
+      }
+    })
+  );
+  return results.filter(Boolean);
+}
+
 async function loadInvoicesWithLogo(ctx, firm, invoiceDir) {
   const list = await loadInvoices(invoiceDir, firm.vergiNo);
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  if (!firmaId) return list;
-  try {
-    const body = await getErpJson(ctx, FATURA_RAPOR(firmaId));
-    const { matched, data } = withLogoInvoices(list.data, body);
-    if (list.data.length && !matched) ctx.log('faturalar: fatura-rapor ile eşleşen fatura yok');
-    return { ...list, data };
-  } catch (err) {
-    ctx.log(`faturalar: fatura-rapor alınamadı, belgesiz liste döndü (${err.message})`);
-    return list;
-  }
+  const bodies = await loadLogoBodies(ctx, firm);
+  if (!bodies.length) return list;
+  const { matched, data } = withLogoInvoices(
+    list.data,
+    mergeLogoBodies(bodies.map((b) => b.body))
+  );
+  if (list.data.length && !matched) ctx.log('faturalar: fatura-rapor ile eşleşen fatura yok');
+  return { ...list, data };
 }
 
 // GET /api/invoices/logo/{faturaNo}/belge: yalnızca oturumdaki firmanın fatura-rapor'unda olan fatura.
@@ -730,12 +747,21 @@ const sendDocError = (res, status, message) => {
 
 // print: ?yazdir=1, belge yeni sekmede açılınca yazdırma penceresi açılır (Saed Bey, 4 Aralık).
 async function sendInvoiceDocument(ctx, firm, faturaNo, res, print = false) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  if (!firmaId) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+  if (!firmaIdFor(ctx, firm, 'evrak')) {
+    return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+  }
   let m;
+  let firmaId;
   let response;
   try {
-    m = findLogoInvoice(await getErpJson(ctx, FATURA_RAPOR(firmaId)), faturaNo);
+    // Fatura, oturumdaki kayıtlardan hangisinin fatura-rapor'undaysa belge o kayıttan istenir.
+    for (const b of await loadLogoBodies(ctx, firm)) {
+      m = findLogoInvoice(b.body, faturaNo);
+      if (m) {
+        firmaId = b.firmaId;
+        break;
+      }
+    }
     if (!m) return sendDocError(res, 404, 'Faturanın belgesi bulunamadı.');
     response = await fetchErpFile(ctx, EBELGE(firmaId, m.faturaNo, m.firmaNo || LOGO_FIRMA_NO));
   } catch (err) {

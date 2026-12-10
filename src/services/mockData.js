@@ -25,6 +25,9 @@ const month = (offset) => {
 export const mockFirm = {
   unvan: 'Örnek Deri Sanayi ve Tic. A.Ş.',
   vergiNo: '1234567890',
+  firmaId: 101,
+  // Vergi numarasına bağlı firma kayıtları. Birden fazlaysa ana sayfada parsel seçimi çıkar.
+  firmalar: [{ id: 101, isim: 'Örnek Deri Sanayi ve Tic. A.Ş.', parseller: ['A-12'] }],
 };
 
 // Tüketim: son 12 ay, tür başına tesisat (suda tesisat ve kalite) serileri. Uydurma veri.

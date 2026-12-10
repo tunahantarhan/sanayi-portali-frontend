@@ -171,7 +171,8 @@ function clientIp(ctx, req) {
   return forwarded ? stripPort(forwarded) : null;
 }
 
-// sid -> { vergiNo, password?, sendCount, codeSentAt, codeAttempts?, token?, firmaId?, firmaIds?, isim?, expiresAt? }
+// sid -> { vergiNo, password?, sendCount, codeSentAt, codeAttempts?, token?, firmaId?, firmaIds?,
+//          firmalar?: [{ id, isim, parseller? }], isim?, expiresAt? }
 // Not: Şifre yalnızca "kodu tekrar gönder" için, doğrulamaya kadar bellekte tutulur (yalnızca dev).
 const sessions = new Map();
 
@@ -950,12 +951,43 @@ const getSession = (req) => {
 // değilse (giriş mock) .env'deki deneme firması kullanılır.
 const resolveFirm = (ctx, req) => {
   const session = getSession(req);
-  if (session?.token) return { vergiNo: session.vergiNo, firmaId: session.firmaId };
+  if (session?.token) {
+    return { vergiNo: session.vergiNo, firmaId: session.firmaId, firmalar: session.firmalar || [] };
+  }
   if (ctx.authLive) return null;
   return { vergiNo: ctx.env.ERP_DEV_VERGI_NO, firmaId: ctx.env.ERP_DEV_FIRMA_ID };
 };
 
-const firmPayload = (s) => ({ unvan: s.isim, vergiNo: s.vergiNo });
+// firmalar: vergi numarasına bağlı bütün firma kayıtları (birden fazlaysa ana sayfada ve Firmam'da parsel seçimi çıkar).
+const firmPayload = (s) => ({
+  unvan: s.isim,
+  vergiNo: s.vergiNo,
+  firmaId: s.firmaId ?? null,
+  firmalar: (s.firmalar || []).map((f) => ({
+    id: f.id,
+    isim: f.isim || s.isim,
+    parseller: f.parseller || [],
+  })),
+});
+
+// Birden fazla firma kaydı varsa seçicide ayırt edilebilsinler diye parseller gerekir (aynı unvanlı
+// kayıtlar var). ERP listesinde `parsel` gelmeyen kayıtlar için firma bilgisi servisinden okunur;
+// okunamazsa parselsiz kalır, giriş engellenmez.
+async function withParcels(ctx, vergiNo, firmalar) {
+  return Promise.all(
+    firmalar.map(async (f) => {
+      if (f.parseller?.length) return f;
+      try {
+        const profile = await loadFirmProfile(ctx, { vergiNo, firmaId: f.id });
+        const parseller = [...new Set((profile.yerler || []).flatMap((y) => y.parseller || []))];
+        return { ...f, isim: f.isim || profile.unvan || '', parseller };
+      } catch (err) {
+        ctx.log(`firma ${f.id} parselleri okunamadı: ${err.message}`);
+        return f;
+      }
+    })
+  );
+}
 
 // ---- Giriş uçları (/api/auth/*) ----
 
@@ -964,6 +996,48 @@ const firmPayload = (s) => ({ unvan: s.isim, vergiNo: s.vergiNo });
 // isteğinde daha uzun beklenir; süre aşılırsa null döner (kod gitmiş olabilir).
 const REQUEST_CODE_TIMEOUT_MS = 60000;
 
+// Bir vergi numarasına birden fazla firma kaydı bağlı olabilir (farklı parsel, farklı cari; 9 Aralık).
+// ERP request-code yanıtında hepsini `firma_ids` ve `firmalar: [{ id, isim, parsel_ids, parsel }]`
+// olarak döndürür (`parsel`: "23-4, 23-5", 9 Aralık 20:15'ten beri).
+const parcelsOf = (value) =>
+  [
+    ...new Set(
+      String(value ?? '')
+        .split(',')
+        .map((p) => p.replace(/^\s*p\s*:\s*/i, '').trim())
+    ),
+  ].filter(Boolean);
+
+const firmsOf = (data) => {
+  const named = Array.isArray(data?.firmalar)
+    ? data.firmalar
+        .filter((f) => f?.id != null)
+        .map((f) => ({ id: f.id, isim: f.isim || '', parseller: parcelsOf(f.parsel) }))
+    : [];
+  const ids = [data?.firma_id, ...(Array.isArray(data?.firma_ids) ? data.firma_ids : [])];
+  const extra = ids
+    .filter((id) => id != null && !named.some((f) => String(f.id) === String(id)))
+    .map((id) => ({ id, isim: data?.isim || '', parseller: [] }));
+  return mergeFirms(named, extra);
+};
+
+// İki listeyi id'ye göre birleştirir; hiçbir kayıt düşmez (Ahmet Bey, 9 Aralık: "bir var bir yok
+// olmasın"). Aynı kayıt ikisinde de varsa dolu olan ad ve parseller alınır.
+function mergeFirms(...lists) {
+  const byId = new Map();
+  for (const f of lists.flat()) {
+    const key = String(f.id);
+    const prev = byId.get(key);
+    byId.set(key, {
+      id: prev?.id ?? f.id,
+      isim: prev?.isim || f.isim || '',
+      parseller: prev?.parseller?.length ? prev.parseller : f.parseller || [],
+    });
+  }
+  return [...byId.values()];
+}
+
+// -> { status, firmalar } (status null: zaman aşımı)
 async function requestCode(ctx, vergiNo, password) {
   let result;
   try {
@@ -974,8 +1048,10 @@ async function requestCode(ctx, vergiNo, password) {
     });
   } catch (err) {
     if (err.name !== 'TimeoutError') throw err;
-    ctx.log(`request-code -> ${REQUEST_CODE_TIMEOUT_MS / 1000} sn içinde yanıt yok (vergi no ...${vergiNo.slice(-4)})`);
-    return null;
+    ctx.log(
+      `request-code -> ${REQUEST_CODE_TIMEOUT_MS / 1000} sn içinde yanıt yok (vergi no ...${vergiNo.slice(-4)})`
+    );
+    return { status: null, firmalar: [] };
   }
   const { status, body } = result;
   // Teşhis için ERP'nin durum kodu ve mesajı terminale yazılır (şifre yazılmaz).
@@ -983,7 +1059,7 @@ async function requestCode(ctx, vergiNo, password) {
     const detail = body?.message || body?.error?.message || body?.data?.message || body?.yanitMetni;
     ctx.log(`request-code -> ERP ${status}${detail ? `: ${String(detail).slice(0, 300)}` : ''}`);
   }
-  return status;
+  return { status, firmalar: isOk(status) ? firmsOf(body?.data) : [] };
 }
 
 // ERP kodu gönderemediyse uygun hatayı döner. 429: ERP aynı vergi numarasına kısa sürede yeni kod
@@ -1091,7 +1167,7 @@ const authRoutes = {
       (ip && blockedFor(ctx, 'ipLoginFail', ip, `IP ${ip}`)) ||
       takeAttempt(ctx, 'login', vergiNo, `vergi no ...${vergiNo.slice(-4)}`);
     if (waitSec) return tooManyAttempts(res, waitSec);
-    const status = await requestCode(ctx, vergiNo, sifre);
+    const { status, firmalar } = await requestCode(ctx, vergiNo, sifre);
     // ERP yanlış vergi no veya şifrede hata döner (4 Aralık); kullanıcı doğrulama ekranına geçmez.
     // Kayıtsız vergi no ile yanlış şifre aynı hatayı almalı, hesap var/yok sızdırılmaz.
     if (WRONG_CREDENTIALS.includes(status)) {
@@ -1100,7 +1176,7 @@ const authRoutes = {
     }
     if (!isOk(status)) return codeNotSent(res, status);
     const sid = randomUUID();
-    sessions.set(sid, { vergiNo, password: sifre, sendCount: 1, codeSentAt: Date.now() });
+    sessions.set(sid, { vergiNo, password: sifre, sendCount: 1, codeSentAt: Date.now(), firmalar });
     setTimeout(() => {
       if (!sessions.get(sid)?.token) sessions.delete(sid);
     }, PENDING_TTL_MS).unref();
@@ -1120,7 +1196,7 @@ const authRoutes = {
     if (Date.now() - s.codeSentAt < otpSec(s.sendCount) * 1000) {
       return sendError(res, 429, 'OTP_TOO_EARLY', 'Yeni kod için süre dolmadı.');
     }
-    const status = await requestCode(ctx, s.vergiNo, s.password);
+    const { status, firmalar } = await requestCode(ctx, s.vergiNo, s.password);
     if (!isOk(status)) return codeNotSent(res, status);
     const sendCount = s.sendCount + 1;
     sessions.set(s.sid, {
@@ -1128,6 +1204,7 @@ const authRoutes = {
       sendCount,
       codeSentAt: Date.now(),
       codeAttempts: 0,
+      ...(firmalar.length ? { firmalar } : {}),
     });
     return sendJson(res, 200, {
       kanal: null,
@@ -1161,20 +1238,48 @@ const authRoutes = {
     });
     const data = body?.data;
     if (status < 200 || status >= 300 || !data?.token) {
+      // Teşhis: ERP'nin durumu, mesajı ve yanıttaki alan adları (kod ve token değerleri yazılmaz).
+      const detail = body?.message || body?.error?.message || data?.message;
+      const keys = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.keys(o) : []);
+      const shape = [...keys(body), ...keys(data).map((k) => `data.${k}`)];
+      ctx.log(
+        `verify-code reddedildi (vergi no ...${s.vergiNo.slice(-4)}, ${pending.codeAttempts}. deneme, kod ${
+          s.sendCount
+        }. gönderim) -> ERP ${status}${detail ? `: ${String(detail).slice(0, 200)}` : ''}${
+          shape.length ? ` [yanıt: ${shape.join(', ')}]` : ''
+        }`
+      );
       if (pending.codeAttempts >= MAX_CODE_ATTEMPTS) return codeLocked(res);
       return sendError(res, 401, 'OTP_INVALID', 'Doğrulama kodu hatalı.');
     }
     clearAttempts(s.vergiNo);
-    // Ahmet Bey: her firmanın tek id'si var. Birden fazla gelirse ilki kullanılır.
+    // Vergi numarasına bağlı bütün firma kayıtları oturuma alınır; açılışta ilki seçilidir, kullanıcı
+    // ana sayfadaki veya Firmam'daki parsel seçimiyle değiştirir (POST /api/auth/firma). Listeler bütün
+    // kayıtlardan toplanır; seçili kayıt tüketim grafiklerini ve Firmam'ı belirler.
     const expiresIn = data.expires_in || 3600;
+    // request-code (kod isteği) ve verify-code yanıtlarındaki listeler birleştirilir: verify-code tek id
+    // dönse de kod isteğinde gelen bütün kayıtlar oturuma girer (9 Aralık, 3 kayıtlı firmada tek geliyordu).
+    let firmalar = mergeFirms(pending.firmalar || [], firmsOf(data));
+    const firstId = data.firma_id ?? firmalar[0]?.id;
+    if (firmalar.length > 1) firmalar = await withParcels(ctx, s.vergiNo, firmalar);
+    const active = firmalar.find((f) => String(f.id) === String(firstId)) || firmalar[0];
     const session = {
       vergiNo: s.vergiNo,
       token: data.token,
-      firmaId: data.firma_id ?? data.firma_ids?.[0],
-      firmaIds: data.firma_ids || [],
-      isim: data.isim || '',
+      firmaId: active?.id,
+      firmaIds: firmalar.map((f) => f.id),
+      firmalar,
+      isim: active?.isim || data.isim || '',
       expiresAt: Date.now() + expiresIn * 1000,
     };
+    if (firmalar.length > 1) {
+      // Kaynak sayıları: servislerden biri eksik dönerse logdan anlaşılır.
+      ctx.log(
+        `giriş: vergi no ...${s.vergiNo.slice(-4)} için ${firmalar.length} firma kaydı (kod isteği ${
+          (pending.firmalar || []).length
+        }, doğrulama ${firmsOf(data).length})`
+      );
+    }
     sessions.set(s.sid, session); // şifre burada bellekten silinir
     return sendJson(
       res,
@@ -1303,6 +1408,20 @@ const authRoutes = {
     const s = getSession(req);
     if (!s?.token) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
     return sendJson(res, 200, { firma: firmPayload(s) });
+  },
+
+  // { firmaId } -> { firma }. Yalnızca oturumdaki vergi numarasına bağlı firma kayıtlarından biri
+  // seçilebilir; id tarayıcıdan gelse de listede yoksa reddedilir.
+  async 'POST /api/auth/firma'(ctx, req, res) {
+    const s = getSession(req);
+    if (!s?.token) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+    const { firmaId } = await readBody(req);
+    const target = (s.firmalar || []).find((f) => String(f.id) === String(firmaId ?? ''));
+    if (!target) return sendError(res, 403, 'FORBIDDEN', 'Bu firma kaydına erişim yetkiniz yok.');
+    const session = sessions.get(s.sid);
+    session.firmaId = target.id;
+    session.isim = target.isim || session.isim;
+    return sendJson(res, 200, { firma: firmPayload(session) });
   },
 
   async 'POST /api/auth/logout'(ctx, req, res) {

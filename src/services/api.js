@@ -61,7 +61,14 @@ export const changePassword = (mevcutSifre, yeniSifre) =>
 export const logout = () => (isMockFor('auth') ? mockApi.logout() : post('/auth/logout'));
 
 // GET /api/auth/me -> { firma } | 401
+// firma: { unvan, vergiNo, firmaId, firmalar: [{ id, isim, parseller }] }. Vergi numarasına bağlı
+// birden fazla firma kaydı varsa firmalar listesinde hepsi gelir, firmaId seçili olanıdır.
 export const getSession = () => (isMockFor('auth') ? mockApi.me() : get('/auth/me'));
+
+// POST /api/auth/firma { firmaId } -> { firma }. Seçili firma kaydını değiştirir; backend yalnızca
+// oturumdaki vergi numarasına bağlı kayıtları kabul eder (403).
+export const selectFirm = (firmaId) =>
+  isMockFor('auth') ? mockApi.selectFirm(firmaId) : post('/auth/firma', { firmaId });
 
 // ---- Ana sayfa ----
 

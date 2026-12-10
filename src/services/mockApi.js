@@ -137,6 +137,16 @@ export const mockApi = {
     return delay({ firma }, 50);
   },
 
+  async selectFirm(firmaId) {
+    const firma = storage.get();
+    if (!firma) return fail('Oturum bulunamadı.', 401, 'UNAUTHENTICATED', 50);
+    const target = (firma.firmalar || []).find((f) => String(f.id) === String(firmaId));
+    if (!target) return fail('Bu firma kaydına erişim yetkiniz yok.', 403, 'FORBIDDEN');
+    const next = { ...firma, firmaId: target.id, unvan: target.isim };
+    storage.set(next);
+    return delay({ firma: next }, 300);
+  },
+
   // ---- Panel ----
   getDashboard: () => delay(mockDashboard),
   getConsumption: () => delay(mockConsumption),

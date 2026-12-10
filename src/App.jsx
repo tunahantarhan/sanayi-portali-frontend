@@ -6,6 +6,7 @@ import Login from './pages/Login';
 import NotFound from './pages/NotFound';
 import Layout from './components/Layout';
 import UpdateNotice from './components/UpdateNotice';
+import { useAuth } from './auth/AuthContext';
 
 // Uygulama VITE_BASE_PATH altında yayınlanır (ör. /sanayi-portali-frontend/ veya /).
 // Sunucu, bilinmeyen adreslerde index.html döndürür (IIS: public/web.config, Pages: 404.html).
@@ -21,6 +22,13 @@ const EvselAtik = lazy(() => import('./pages/EvselAtik'));
 const KatiAtik = lazy(() => import('./pages/KatiAtik'));
 const Firmam = lazy(() => import('./pages/Firmam'));
 const Bilgilendirmeler = lazy(() => import('./pages/Bilgilendirmeler'));
+
+// Seçili firma kaydı değişince (FirmSwitcher) panel baştan kurulur; sayfalar ve bildirimler
+// yeni kaydın verisiyle yeniden yüklenir, adres aynı kalır.
+function FirmScopedLayout() {
+  const { firma } = useAuth();
+  return <Layout key={firma?.firmaId ?? 'firma'} />;
+}
 
 // Eski "Hesap Durumu" adresi (5 Aralık'ta Firma Bilgilendirme oldu); sekme bilgisi korunur.
 function OldAccountRedirect() {
@@ -39,7 +47,7 @@ function App() {
             path='/panel'
             element={
               <RequireAuth>
-                <Layout />
+                <FirmScopedLayout />
               </RequireAuth>
             }
           >

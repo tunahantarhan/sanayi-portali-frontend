@@ -724,17 +724,68 @@ const unitName = (b) => {
   return UNIT_NAMES[text.toLowerCase()] || text || null;
 };
 
-export const logoInvoices = (body, depth = 0) => {
+// Servis, ödemesi parça parça kapanan kalemi her ödeme için ayrı satır olarak döndürüyor: miktar
+// her satırda aynı, ODEMETUTARI parçaları toplamı kalemin tutarı. Logo'nun satır bazlı raporunda
+// (Ahmet Bey, 10 Aralık, iki firma Excel'i) aynı kalem tek satır. Bu satırlar birleştirilir; yoksa
+// kalem listesinde aynı kalem iki kez görünür ve doğalgaz/su tüketimi iki kat sayılır.
+const SPLIT_KEY_FIELDS = [
+  'HIZMETKOD',
+  'HIZMETACIKLAMA',
+  'TESISATNO',
+  'TUKETIMMIKTAR',
+  'BIRIM',
+  'HAREKETTURU',
+  'VADETARIHI',
+];
+const AMOUNT_FIELDS = ['ODEMETUTARI', 'SATIRTOPLAM'];
+const keyOf = (obj, name) =>
+  name in obj ? name : Object.keys(obj).find((k) => k.toLowerCase() === name.toLowerCase());
+
+const mergeSplitLines = (fatura) => {
+  const satirKey = fatura && typeof fatura === 'object' ? keyOf(fatura, 'SATIRLAR') : undefined;
+  const satirlar = satirKey ? fatura[satirKey] : null;
+  if (!Array.isArray(satirlar) || satirlar.length < 2) return fatura;
+  const byKey = new Map();
+  for (const s of satirlar) {
+    if (!s || typeof s !== 'object') continue;
+    const key = SPLIT_KEY_FIELDS.map((n) => String(field(s, n) ?? '').trim()).join('|');
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, { ...s });
+      continue;
+    }
+    for (const n of AMOUNT_FIELDS) {
+      const k = keyOf(s, n);
+      if (k === undefined) continue;
+      const pk = keyOf(prev, n) ?? k;
+      prev[pk] = Math.round(((Number(prev[pk]) || 0) + (Number(s[k]) || 0)) * 100) / 100;
+    }
+    // Son ödeme tarihi en geç ödeme olur (Logo raporundaki gibi)
+    const sonKey = keyOf(s, 'SONODEMETARIHI');
+    if (
+      sonKey !== undefined &&
+      String(s[sonKey] ?? '') > String(field(prev, 'SONODEMETARIHI') ?? '')
+    ) {
+      prev[keyOf(prev, 'SONODEMETARIHI') ?? sonKey] = s[sonKey];
+    }
+  }
+  if (byKey.size === satirlar.length) return fatura;
+  return { ...fatura, [satirKey]: [...byKey.values()] };
+};
+
+const rawLogoInvoices = (body, depth) => {
   if (!body || typeof body !== 'object' || depth > 5) return [];
   if (Array.isArray(body)) {
     return body.flatMap((x) =>
-      Array.isArray(field(x, 'SATIRLAR')) ? [x] : logoInvoices(x, depth + 1)
+      Array.isArray(field(x, 'SATIRLAR')) ? [x] : rawLogoInvoices(x, depth + 1)
     );
   }
   const list = field(body, 'FATURALAR');
   if (Array.isArray(list)) return list;
-  return logoInvoices(field(body, 'Data'), depth + 1);
+  return rawLogoInvoices(field(body, 'Data'), depth + 1);
 };
+
+export const logoInvoices = (body) => rawLogoInvoices(body, 0).map(mergeSplitLines);
 
 const monthKey = (date) => {
   const ay = String(date ?? '').slice(0, 7);
@@ -923,8 +974,9 @@ const isoDay = (v) => {
   return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
 };
 
-// Fatura kalemi. ODEMETUTARI kalemin KDV dahil tutarı (4 Aralık: 83 m³ × 62 TL × 1,01 = 5.197,46);
-// ama bazı faturalarda bütün kalemler 0 geliyor (ödenmiş olabilir). Ekranda 0 tutar "—" gösterilir.
+// Fatura kalemi. ODEMETUTARI kalemin ödenmiş kısmı: ödenmemiş faturada bütün kalemler 0 gelir
+// (10 Aralık, Logo raporuyla karşılaştırma). Kalemin kendi tutarı Logo raporundaki SATIRTOPLAM;
+// servis bu alanı gönderirse o kullanılır. Ekranda 0 tutar "—" gösterilir.
 // FATURATOPLAMI faturanın KDV dahil toplamı (klasördeki PDF tutarıyla aynı).
 const mapKalem = (s) => {
   const birim = unitName(field(s, 'BIRIM'));
@@ -935,7 +987,7 @@ const mapKalem = (s) => {
     // Birimi olmayan miktar (ör. yönetim aidatında) neyin miktarı olduğu belli olmadığı için gösterilmez
     miktar: birim ? num(field(s, 'TUKETIMMIKTAR')) : null,
     birim,
-    tutar: num(field(s, 'ODEMETUTARI')),
+    tutar: num(field(s, 'SATIRTOPLAM')) ?? num(field(s, 'ODEMETUTARI')),
   };
 };
 

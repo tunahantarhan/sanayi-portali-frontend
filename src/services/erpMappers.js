@@ -48,14 +48,12 @@ const toFiles = (source, kayit) =>
 
 // ---- Başvuru türleri ----
 
-// ERP: { data: [{ id, isim, aciklama }] } -> { data: [{ id, ad, aciklama, sik }] }
-// ERP sık kullanılanları işaretlemiyor; sik=false iken ekran ilk N türü öne çıkarır.
+// ERP: { data: [{ id, isim, aciklama }] } -> { data: [{ id, ad, aciklama }] }
 export const mapApplicationTypes = (erp) => ({
   data: (erp.data || []).map((t) => ({
     id: t.id,
     ad: t.isim,
     aciklama: t.aciklama || '',
-    sik: false,
   })),
 });
 

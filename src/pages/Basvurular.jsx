@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   ChevronRight,
   ChevronLeft,
-  ChevronDown,
   X,
   AlertCircle,
   Clock,
@@ -13,7 +12,6 @@ import {
   ListFilter,
   Loader2,
   Search,
-  Star,
   Info,
   Shovel,
 } from 'lucide-react';
@@ -178,7 +176,6 @@ export default function Basvurular() {
   // Sihirbaz
   const [currentStep, setCurrentStep] = useState(1);
   const [formData, setFormData] = useState(EMPTY_FORM);
-  const [showAllTypes, setShowAllTypes] = useState(false);
   const [typeQuery, setTypeQuery] = useState('');
   const [fileErrors, setFileErrors] = useState([]);
   const [isDragging, setIsDragging] = useState(false);
@@ -192,29 +189,26 @@ export default function Basvurular() {
   const [statusFilter, setStatusFilter] = useState('tumu');
   const [channelTab, setChannelTab] = useState('basvuru');
 
-  const typeList = useMemo(() => types.data || [], [types.data]);
-  const { popularTypes, otherTypes } = useMemo(() => {
-    const flagged = typeList.filter((t) => t.sik);
-    const popular = (flagged.length ? flagged : typeList).slice(
-      0,
-      tenantConfig.popularApplicationTypeCount
+  // Türler alfabetik sırayla tek listede, arama en üstte (9 Aralık, Ahmet Bey: "en çok kullanılanları
+  // kaldıralım, bilmiyoruz onu"). "Diğer" türü, uygun tür bulunamazsa seçildiği için en sonda durur.
+  const typeList = useMemo(() => {
+    const isOther = (t) => t.ad.trim().toLocaleLowerCase('tr') === 'diğer';
+    return [...(types.data || [])].sort(
+      (a, b) => isOther(a) - isOther(b) || a.ad.localeCompare(b.ad, 'tr', { sensitivity: 'base' })
     );
-    const popularIds = new Set(popular.map((t) => t.id));
-    return { popularTypes: popular, otherTypes: typeList.filter((t) => !popularIds.has(t.id)) };
-  }, [typeList]);
+  }, [types.data]);
 
-  const filteredOtherTypes = useMemo(() => {
+  const filteredTypes = useMemo(() => {
     const q = typeQuery.trim().toLocaleLowerCase('tr');
-    if (!q) return otherTypes;
-    return otherTypes.filter(
+    if (!q) return typeList;
+    return typeList.filter(
       (t) =>
         t.ad.toLocaleLowerCase('tr').includes(q) ||
         (t.aciklama || '').toLocaleLowerCase('tr').includes(q)
     );
-  }, [otherTypes, typeQuery]);
+  }, [typeList, typeQuery]);
 
   const selectedType = typeList.find((t) => t.id === formData.turId);
-  const selectedIsOther = otherTypes.some((t) => t.id === formData.turId);
 
   const appList = useMemo(() => {
     const fromYear = tenantConfig.applicationsFromYear;
@@ -265,7 +259,6 @@ export default function Basvurular() {
     setFileErrors([]);
     setSubmitError('');
     setTypeQuery('');
-    setShowAllTypes(false);
   };
 
   // Tür seçilince konu, türün adıyla dolar (8 Aralık). Kullanıcı konuyu kendisi değiştirdiyse
@@ -344,70 +337,33 @@ export default function Basvurular() {
       return (
         <div className='space-y-4'>
           <h3 className='mb-2 text-lg font-medium text-gray-800'>Başvuru Türünü Seçin</h3>
-          <p className='flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400'>
-            <Star className='h-3.5 w-3.5' /> En çok kullanılanlar
-          </p>
-          <div className='grid grid-cols-1 gap-4 md:grid-cols-2'>
-            {popularTypes.map((type) => (
-              <TypeOption
-                key={type.id}
-                type={type}
-                selected={formData.turId === type.id}
-                onSelect={selectType}
-              />
-            ))}
+          <div className='flex items-center rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 focus-within:border-brand focus-within:bg-white'>
+            <Search className='h-4 w-4 shrink-0 text-gray-400' />
+            <input
+              type='text'
+              value={typeQuery}
+              onChange={(e) => setTypeQuery(e.target.value)}
+              placeholder={`Başvuru türü ara (${typeList.length} tür)...`}
+              aria-label='Başvuru türü ara'
+              className='ml-2 w-full bg-transparent text-sm outline-none'
+            />
           </div>
-
-          {otherTypes.length > 0 && (
-            <div className='rounded-xl border border-gray-200'>
-              <button
-                type='button'
-                onClick={() => setShowAllTypes((v) => !v)}
-                aria-expanded={showAllTypes || selectedIsOther}
-                className='flex w-full items-center justify-between px-4 py-3 text-sm font-semibold text-gray-700 hover:bg-gray-50'
-              >
-                <span>
-                  Diğer başvuru türleri ({otherTypes.length})
-                  {selectedIsOther && !showAllTypes && (
-                    <span className='ml-2 font-normal text-brand'>· {selectedType?.ad}</span>
-                  )}
-                </span>
-                <ChevronDown
-                  className={`h-4 w-4 transition-transform ${showAllTypes ? 'rotate-180' : ''}`}
-                />
-              </button>
-              {showAllTypes && (
-                <div className='space-y-3 border-t border-gray-100 p-4'>
-                  <div className='flex items-center rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 focus-within:border-brand focus-within:bg-white'>
-                    <Search className='h-4 w-4 shrink-0 text-gray-400' />
-                    <input
-                      type='text'
-                      value={typeQuery}
-                      onChange={(e) => setTypeQuery(e.target.value)}
-                      placeholder='Başvuru türü ara...'
-                      className='ml-2 w-full bg-transparent text-sm outline-none'
-                    />
-                  </div>
-                  <div className='scroll-area max-h-96 pr-2'>
-                    {filteredOtherTypes.length === 0 ? (
-                      <p className='py-4 text-sm text-gray-500'>Sonuç bulunamadı.</p>
-                    ) : (
-                      <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
-                        {filteredOtherTypes.map((type) => (
-                          <TypeOption
-                            key={type.id}
-                            type={type}
-                            selected={formData.turId === type.id}
-                            onSelect={selectType}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          <div className='scroll-area max-h-[28rem] pr-2'>
+            {filteredTypes.length === 0 ? (
+              <p className='py-4 text-sm text-gray-500'>Sonuç bulunamadı.</p>
+            ) : (
+              <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
+                {filteredTypes.map((type) => (
+                  <TypeOption
+                    key={type.id}
+                    type={type}
+                    selected={formData.turId === type.id}
+                    onSelect={selectType}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       );
     }

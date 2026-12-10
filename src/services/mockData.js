@@ -370,69 +370,60 @@ export const mockInvoices = {
   ],
 };
 
-// ERP `evrak-tipler` servisinden gelir. `sik: true` olanlar öne çıkarılır.
+// ERP `evrak-tipler` servisinden gelir.
 export const mockApplicationTypes = [
   {
     id: 1,
     ad: 'Kanal Bağlantı İzni',
     aciklama: 'Kanal bağlantı izni alma veya yenileme başvurusu.',
-    sik: true,
   },
   {
     id: 2,
     ad: 'Sayaç ve Okuma Hata Bildirimi',
     aciklama: 'Yanlış veya eksik okunduğunu düşündüğünüz sayaçlar için.',
-    sik: true,
   },
   {
     id: 3,
     ad: 'Altyapı ve Arıza Talebi',
     aciklama: 'Elektrik, su ve doğalgaz altyapısındaki arızalar.',
-    sik: true,
   },
   {
     id: 4,
     ad: 'Genel Dilekçe',
     aciklama: 'Diğer istek ve şikayetleriniz için standart dilekçe.',
-    sik: true,
   },
   {
     id: 5,
     ad: 'Abonelik Başvurusu',
     aciklama: 'Yeni elektrik, su veya doğalgaz aboneliği.',
-    sik: false,
   },
-  { id: 6, ad: 'Abonelik İptali', aciklama: 'Mevcut aboneliğin sonlandırılması.', sik: false },
-  { id: 7, ad: 'Yapı Ruhsatı', aciklama: 'Yeni yapı veya ek bina ruhsat başvurusu.', sik: false },
-  { id: 8, ad: 'İskan Başvurusu', aciklama: 'Yapı kullanma izin belgesi başvurusu.', sik: false },
-  { id: 9, ad: 'Tadilat İzni', aciklama: 'Mevcut yapıda değişiklik izni.', sik: false },
+  { id: 6, ad: 'Abonelik İptali', aciklama: 'Mevcut aboneliğin sonlandırılması.' },
+  { id: 7, ad: 'Yapı Ruhsatı', aciklama: 'Yeni yapı veya ek bina ruhsat başvurusu.' },
+  { id: 8, ad: 'İskan Başvurusu', aciklama: 'Yapı kullanma izin belgesi başvurusu.' },
+  { id: 9, ad: 'Tadilat İzni', aciklama: 'Mevcut yapıda değişiklik izni.' },
   {
     id: 10,
     ad: 'Bölgeye Araç Giriş İzni',
     aciklama: 'Lojistik araçların bölgeye giriş kayıtları.',
-    sik: false,
   },
   {
     id: 11,
     ad: 'Teminat İadesi',
     aciklama: 'Teminat mektubu veya nakit teminat iadesi.',
-    sik: false,
   },
   {
     id: 12,
     ad: 'Unvan Değişikliği',
     aciklama: 'Firma unvanı değişikliğinin bildirilmesi.',
-    sik: false,
   },
   {
     id: 13,
     ad: 'Kiracı Bildirimi',
     aciklama: 'Parselde faaliyet gösteren kiracının bildirilmesi.',
-    sik: false,
   },
-  { id: 14, ad: 'Arıtma Numune Talebi', aciklama: 'Atık su numune alma talebi.', sik: false },
-  { id: 15, ad: 'İşgaliye Başvurusu', aciklama: 'Ortak alan kullanım izni.', sik: false },
-  { id: 16, ad: 'Fatura İtirazı', aciklama: 'Fatura tutarına itiraz.', sik: false },
+  { id: 14, ad: 'Arıtma Numune Talebi', aciklama: 'Atık su numune alma talebi.' },
+  { id: 15, ad: 'İşgaliye Başvurusu', aciklama: 'Ortak alan kullanım izni.' },
+  { id: 16, ad: 'Fatura İtirazı', aciklama: 'Fatura tutarına itiraz.' },
 ];
 
 export const mockApplications = [

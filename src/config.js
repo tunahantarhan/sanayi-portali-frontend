@@ -154,9 +154,6 @@ export const tenantConfig = {
   // Faturalarda gösterilecek son ay sayısı (Ahmet Bey: "son 12 ay yeterli").
   invoiceMonths: 12,
 
-  // Başvuru ekranında öne çıkarılacak tür sayısı (kalanlar accordion içinde)
-  popularApplicationTypeCount: 4,
-
   // Listelerde bir sayfada gösterilecek kayıt sayısı (fazlası sonraki sayfalara geçer)
   pageSize: 10,
 

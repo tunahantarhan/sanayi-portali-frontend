@@ -97,7 +97,7 @@ export const getInvoices = () => (isMockFor('invoices') ? mockApi.getInvoices() 
 
 // ---- Başvuru & Evrak Takip ----
 
-// GET /api/applications/types -> { data: [{ id, ad, aciklama, sik }] }
+// GET /api/applications/types -> { data: [{ id, ad, aciklama }] } (ekran alfabetik sıralar)
 export const getApplicationTypes = () =>
   (isMockFor('applicationTypes') ? mockApi.getApplicationTypes() : get('/applications/types')).then(
     (r) => r.data

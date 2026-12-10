@@ -35,7 +35,10 @@ export default function KanalIzinleri() {
   const hasBitis = (data || []).some((k) => k.bitisTarihi);
   // Geçerli bir izin varsa süresi dolmuş eski izinler uyarı rengiyle değil gri gösterilir.
   const hasValid = hasValidKanalIzni(data);
-  const columnCount = hasBitis ? 7 : 6;
+  // Bağlı evrakın Başvuru & Evrak Takip'te görünen dosyaları (10 Aralık); hiçbir kayıtta yoksa
+  // sütun gizlenir.
+  const hasForm = (data || []).some((k) => k.belgeler?.length);
+  const columnCount = 5 + (hasBitis ? 1 : 0) + (hasForm ? 1 : 0);
 
   return (
     <div className='mx-auto max-w-7xl'>
@@ -72,12 +75,14 @@ export default function KanalIzinleri() {
                   <SortableTh k='durumText' sortConfig={sortConfig} onSort={onSort}>
                     Durum
                   </SortableTh>
-                  <th
-                    scope='col'
-                    className='px-6 py-4 text-right text-sm font-semibold text-gray-900'
-                  >
-                    Belge
-                  </th>
+                  {hasForm && (
+                    <th
+                      scope='col'
+                      className='px-6 py-4 text-right text-sm font-semibold text-gray-900'
+                    >
+                      Belgeler
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody className='divide-y divide-gray-100 bg-white'>
@@ -150,13 +155,26 @@ export default function KanalIzinleri() {
                             '—'
                           )}
                         </td>
-                        <td className='whitespace-nowrap px-6 py-4 text-right text-sm'>
-                          {k.form ? (
-                            <FileLink url={fileUrls.kanalIzinForm(k.id)} label='Belge' />
-                          ) : (
-                            <span className='text-xs text-gray-400'>Belge yok</span>
-                          )}
-                        </td>
+                        {hasForm && (
+                          <td className='whitespace-nowrap px-6 py-4 text-right text-sm'>
+                            {k.belgeler?.length ? (
+                              <div className='flex flex-col items-end gap-1'>
+                                {k.belgeler.map((b) => (
+                                  <FileLink
+                                    key={b.id}
+                                    url={fileUrls.kanalIzinBelge(k.id, b.id)}
+                                    label={
+                                      k.belgeler.length > 1 ? b.ad.replace(/\.\w+$/, '') : 'Belge'
+                                    }
+                                    fileName={b.ad}
+                                  />
+                                ))}
+                              </div>
+                            ) : (
+                              <span className='text-xs text-gray-400'>Belge yok</span>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })

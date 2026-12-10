@@ -26,7 +26,7 @@ import {
   findLogoInvoice,
   hasAnnouncementFile,
   hasEvselAtikFile,
-  hasKanalIzinForm,
+  kanalIzinBelgeEvrakId,
   hasKatiAtikFile,
   isApprovedKatiAtik,
   hasNoticeFile,
@@ -528,21 +528,35 @@ async function sendEvselAtikFile(ctx, firm, id, tur, res) {
 // Kanal bağlantı ve deşarj izin formları (5 Aralık, Saed Bey; alanlar erpMappers.js'te).
 const KANAL_IZIN = {
   list: (firmaId) => `/api/v1/desarj-formlari/${encodeURIComponent(firmaId)}`,
+  // ERP'nin imzasız formu; portalde kullanılmıyor (imzalı belge evrak dosyasından gelir)
   form: (id, firmaId) => `/api/v1/desarj-formu/${encodeURIComponent(firmaId)}/${id}`,
 };
 
-async function loadKanalIzinleri(ctx, firm) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  const { data } = firmaId ? await getErpList(ctx, KANAL_IZIN.list(firmaId)) : { data: [] };
-  return mapKanalIzinleri(data);
+// Belgeler, izin kaydının bağlı olduğu evrakın evrak takipte görünen dosyalarıdır (erpMappers.js);
+// bu yüzden firmanın evrak listesi de okunur ve dosya evrak dosyası ucundan verilir.
+async function loadKanalIzinData(ctx, firmaId) {
+  const [{ data: records = [] }, { data: evraklar = [] }] = await Promise.all([
+    getErpList(ctx, KANAL_IZIN.list(firmaId)),
+    getErpList(ctx, EVRAK.list(firmaId)),
+  ]);
+  return { records, evraklar };
 }
 
-async function sendKanalIzinForm(ctx, firm, id, res) {
+async function loadKanalIzinleri(ctx, firm) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return { data: [] };
+  const { records, evraklar } = await loadKanalIzinData(ctx, firmaId);
+  return mapKanalIzinleri(records, evraklar);
+}
+
+// Belge, yalnızca firmanın izin kaydının bağlı evrakında görünen dosyaysa indirilir.
+async function sendKanalIzinBelge(ctx, firm, id, detayId, res) {
   const firmaId = firmaIdFor(ctx, firm, 'evrak');
   if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  const { data } = await getErpList(ctx, KANAL_IZIN.list(firmaId));
-  if (!hasKanalIzinForm(data, id)) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  return pipeErpFile(ctx, KANAL_IZIN.form(id, firmaId), res);
+  const { records, evraklar } = await loadKanalIzinData(ctx, firmaId);
+  const evrakId = kanalIzinBelgeEvrakId(records, evraklar, id, detayId);
+  if (evrakId == null) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
+  return pipeErpFile(ctx, EVRAK.file(evrakId, detayId), res);
 }
 
 // Katı atık (çöp toplama) kayıtları (1 Aralık; alanlar 2 Aralık'ta görüldü, bkz. erpMappers.js).
@@ -1704,7 +1718,7 @@ export function createErpHandler(
     const announcementFile = /^\/api\/dashboard\/duyurular\/(\d+)\/dosya$/.exec(pathname);
     const evselAtikFile = /^\/api\/evsel-atik\/(\d+)\/(form|dosya)$/.exec(pathname);
     const katiAtikFile = /^\/api\/kati-atik\/(\d+)\/files\/([\w-]+)$/.exec(pathname);
-    const kanalIzinForm = /^\/api\/kanal-izinleri\/(\d+)\/form$/.exec(pathname);
+    const kanalIzinBelge = /^\/api\/kanal-izinleri\/(\d+)\/belgeler\/(\d+)$/.exec(pathname);
     const isSubmit = req.method === 'POST' && pathname === '/api/applications';
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
@@ -1728,7 +1742,7 @@ export function createErpHandler(
       !announcementFile &&
       !evselAtikFile &&
       !katiAtikFile &&
-      !kanalIzinForm &&
+      !kanalIzinBelge &&
       !invoiceList &&
       !invoicePdf &&
       !invoiceDoc &&
@@ -1831,9 +1845,9 @@ export function createErpHandler(
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
         return await sendEvselAtikFile(ctx, firm, evselAtikFile[1], evselAtikFile[2], res);
       }
-      if (kanalIzinForm) {
+      if (kanalIzinBelge) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
-        return await sendKanalIzinForm(ctx, firm, kanalIzinForm[1], res);
+        return await sendKanalIzinBelge(ctx, firm, kanalIzinBelge[1], kanalIzinBelge[2], res);
       }
       if (katiAtikFile) {
         if (!firm) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');

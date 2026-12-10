@@ -1080,8 +1080,6 @@ export const findLogoInvoice = (body, faturaNo) =>
 // durur. Onaylar sırayla dolmadığından onay tarihi üçünün en sonuncusudur. aciklama ve pdf_url
 // (ERP adresi) portale aktarılmaz.
 
-// -> { data: [{ id, evrakNo, tur, turAd, durum, durumText, basvuruTarihi, onayTarihi, bitisTarihi,
-//      form }] }
 const kanalOnaylari = (k) => [k.onay_1, k.onay_2, k.onay_3].map(isoDay).filter(Boolean).sort();
 
 // İzin onaydan itibaren 3 yıl geçerlidir (8 Aralık). ERP bitiş tarihi göndermezse onay tarihinden
@@ -1096,23 +1094,56 @@ const kanalBitis = (onay) => {
   return d.toISOString().slice(0, 10);
 };
 
-export const mapKanalIzinleri = (records) => ({
+// Firmaya ERP'nin formu (has_form, imzasız çıktı) gösterilmez (yönetici kararı, 10 Aralık). Belgeler,
+// izin kaydının bağlı olduğu evrakın (id_c_evrakyonetim = evrak id'si; eski kayıtlar için evrak no da
+// denenir) Başvuru & Evrak Takip'te görünen dosyalarıdır; iki sayfa aynı kuralı ve aynı EK
+// numaralarını kullanır (10 Aralık, kullanıcı). Dosyası olmayan kayıtta "Belge yok" yazar.
+const linkedEvrak = (k, evraklar) => {
+  const bag = k.id_c_evrakyonetim;
+  if (bag == null || bag === '') return null;
+  const list = Array.isArray(evraklar) ? evraklar : [];
+  return (
+    list.find((e) => String(e.id) === String(bag)) ||
+    list.find((e) => String(e.evrak_no) === String(bag)) ||
+    null
+  );
+};
+const evrakFiles = (evrak) => {
+  if (!evrak) return [];
+  const { talepDosyalari, cevapDosyalari } = mapApplication(evrak);
+  return [...talepDosyalari, ...cevapDosyalari];
+};
+
+// records: desarj-formlari kayıtları, evraklar: aynı firmanın evrak listesi (evrak/{firmaId}).
+// -> { data: [{ id, evrakNo, tur, turAd, durum, durumText, basvuruTarihi, onayTarihi, bitisTarihi,
+//      belgeler: [{ id, ad }] }] }  (belge id'si evrak dosyasının detay id'si)
+export const mapKanalIzinleri = (records, evraklar = []) => ({
   data: (Array.isArray(records) ? records : [])
     .filter((k) => kanalOnaylari(k).length === 3)
-    .map((k) => ({
-      id: k.id,
-      evrakNo: k.id_c_evrakyonetim == null ? null : String(k.id_c_evrakyonetim),
-      tur: k.konu || null,
-      turAd: k.konu_label || titleTr(String(k.konu || '').replace(/_/g, ' ')) || null,
-      durum: k.durum_label ? statusKey(k.durum_label) : null,
-      durumText: k.durum_label || null,
-      basvuruTarihi: isoDay(k.created_at),
-      onayTarihi: kanalOnaylari(k)[2],
-      bitisTarihi: isoDay(k.bitis_tarihi) || kanalBitis(kanalOnaylari(k)[2]),
-      form: k.has_form === true || Number(k.has_form) === 1,
-    })),
+    .map((k) => {
+      const belgeler = evrakFiles(linkedEvrak(k, evraklar));
+      return {
+        id: k.id,
+        evrakNo: k.id_c_evrakyonetim == null ? null : String(k.id_c_evrakyonetim),
+        tur: k.konu || null,
+        turAd: k.konu_label || titleTr(String(k.konu || '').replace(/_/g, ' ')) || null,
+        durum: k.durum_label ? statusKey(k.durum_label) : null,
+        durumText: k.durum_label || null,
+        basvuruTarihi: isoDay(k.created_at),
+        onayTarihi: kanalOnaylari(k)[2],
+        bitisTarihi: isoDay(k.bitis_tarihi) || kanalBitis(kanalOnaylari(k)[2]),
+        belgeler: belgeler.map(({ id, ad }) => ({ id, ad })),
+      };
+    }),
 });
 
-// Form, yalnızca firmanın listesindeki ve formu olan bir kayda aitse indirilir.
-export const hasKanalIzinForm = (records, id) =>
-  mapKanalIzinleri(records).data.some((k) => String(k.id) === String(id) && k.form);
+// Belge yalnızca firmanın listesindeki bir izin kaydının bağlı evrakında görünen dosyaysa indirilir.
+// -> ERP evrak id'si (dosya bu evrakın altından istenir) ya da null.
+export const kanalIzinBelgeEvrakId = (records, evraklar, id, detayId) => {
+  const kayit = (Array.isArray(records) ? records : []).find(
+    (k) => String(k.id) === String(id) && kanalOnaylari(k).length === 3
+  );
+  const evrak = kayit && linkedEvrak(kayit, evraklar);
+  if (!evrak) return null;
+  return evrakFiles(evrak).some((f) => f.id === String(detayId)) ? evrak.id : null;
+};

@@ -611,7 +611,10 @@ export const mockKanalIzinleri = [
     basvuruTarihi: day(-340),
     onayTarihi: day(-335),
     bitisTarihi: day(24),
-    form: true,
+    belgeler: [
+      { id: '1', ad: 'EK-1.pdf' },
+      { id: '2', ad: 'EK-2.pdf' },
+    ],
   },
   {
     id: 40,
@@ -623,7 +626,7 @@ export const mockKanalIzinleri = [
     basvuruTarihi: day(-410),
     onayTarihi: day(-400),
     bitisTarihi: day(-45),
-    form: true,
+    belgeler: [],
   },
 ];
 

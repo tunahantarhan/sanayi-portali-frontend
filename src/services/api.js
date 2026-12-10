@@ -151,9 +151,10 @@ export const getKatiAtikList = () =>
 // ---- Kanal bağlantı izni ----
 
 // GET /api/kanal-izinleri -> { data: [{ id, evrakNo, tur, turAd, durum, durumText, basvuruTarihi,
-//   onayTarihi, bitisTarihi, form }] }
+//   onayTarihi, bitisTarihi, belgeler: [{ id, ad }] }] }
 //   Kanal bağlantı ve deşarj (kalite kontrol vb.) izin belgeleri; yalnızca üç onayı tamamlanmış
-//   kayıtlar gelir. form true ise fileUrls.kanalIzinForm ile iner.
+//   kayıtlar gelir. belgeler, izne bağlı evrakın Başvuru & Evrak Takip'te görünen dosyalarıdır
+//   (imzasız ERP formu gönderilmez), her biri fileUrls.kanalIzinBelge ile iner; yoksa liste boştur.
 //   Kalan gün ve süre uyarısı bitisTarihi'nden hesaplanır (utils/warnings.js).
 export const getKanalIzinleri = () =>
   (isMockFor('kanalIzinleri') ? mockApi.getKanalIzinleri() : get('/kanal-izinleri')).then(
@@ -251,8 +252,11 @@ export const fileUrls = {
     fileUrl('evselAtik', `/evsel-atik/${encodeURIComponent(kayitId)}/form`),
   evselAtikDosya: (kayitId) =>
     fileUrl('evselAtik', `/evsel-atik/${encodeURIComponent(kayitId)}/dosya`),
-  kanalIzinForm: (kayitId) =>
-    fileUrl('kanalIzinleri', `/kanal-izinleri/${encodeURIComponent(kayitId)}/form`),
+  kanalIzinBelge: (kayitId, belgeId) =>
+    fileUrl(
+      'kanalIzinleri',
+      `/kanal-izinleri/${encodeURIComponent(kayitId)}/belgeler/${encodeURIComponent(belgeId)}`
+    ),
   katiAtikFile: (kayitId, fileId) =>
     fileUrl(
       'katiAtik',

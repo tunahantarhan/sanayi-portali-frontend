@@ -136,13 +136,19 @@ export default function Firmam() {
           <div className='flex items-start gap-3'>
             <Mail className='mt-0.5 h-5 w-5 shrink-0 text-brand' />
             <div>
-              <p className='font-semibold text-gray-800'>E-Posta & KEP</p>
+              <p className='font-semibold text-gray-800'>
+                {contact.kep ? 'E-Posta & KEP' : 'E-Posta'}
+              </p>
               <p className='mt-1 text-xs text-gray-500'>
                 <a href={`mailto:${contact.eposta}`} className='hover:text-brand'>
                   {contact.eposta}
                 </a>
-                <br />
-                {contact.kep}
+                {contact.kep && (
+                  <>
+                    <br />
+                    {contact.kep}
+                  </>
+                )}
               </p>
             </div>
           </div>

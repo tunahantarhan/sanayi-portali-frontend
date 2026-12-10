@@ -27,12 +27,14 @@ export const tenantConfig = {
     primaryDark: '#663521',
   },
 
-  // OSB iletişim bilgileri (Firmam ekranı ve "Şifremi unuttum" bilgisi)
+  // OSB iletişim bilgileri (Firmam ekranı ve "Şifremi unuttum" bilgisi).
+  // Adres ideriosb.org.tr iletişim sayfasından. KEP sitede yok, OSB'den gelene kadar boş
+  // kalır ve Firmam'da gösterilmez.
   contact: {
-    adres: 'Aydınlı Mah. Deri OSB Yan Yol Cad. No:1 Tuzla / İSTANBUL',
+    adres: 'Kumpas Cad. No:19 Tuzla / İSTANBUL',
     telefon: '(0216) 394 14 80',
     eposta: 'info@ideriosb.org.tr',
-    kep: 'ideriosb@hs01.kep.tr',
+    kep: '',
   },
 
   // Özellik anahtarları

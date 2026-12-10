@@ -56,11 +56,11 @@ HTTPS açıldıktan sonra `portal.env` dosyasına `PORTAL_COOKIE_SECURE=true` ek
 
 Giriş denemeleri sınırlıdır: bir kod en fazla 5 kez denenebilir, vergi numarası başına 5 dakikada en fazla 10 giriş ve 10 kod denemesi yapılabilir. Başarılı giriş sayaçları sıfırlar. Sınır dolunca `logs` içine "deneme sınırı doldu" yazılır (vergi numarasının yalnızca son 4 hanesi).
 
-Kontrol için sunucuda `http://localhost:8080` açılır. Hata olursa `C:\inetpub\sanayi-portali\logs` içindeki son dosyaya bakılır.
+Site IIS'te `SanayiPortali` adıyla 82 portunda yayınlanır (9 Aralık'a kadar 8080; dış adres güvenlik duvarından bu porta yönlendirilir). Node'un portunu IIS verir, kodda port yazmaz. Kontrol için sunucuda `http://localhost:82` açılır. Hata olursa `C:\inetpub\sanayi-portali\logs` içindeki son dosyaya bakılır.
 
 ## Güncelleme
 
-Paketten önce `package.json` içindeki sürüm artırılır (`npm version patch --no-git-tag-version`, 1.0.1 → 1.0.2). Sürüm ve derleme zamanı giriş ekranının altında ve panelin alt bilgisinde görünür; kullanıcı sayfasının güncel olup olmadığını buradan anlar. Kurulumdan sonra açık kalan sekmelerde "yeni sürüm yayınlandı, sayfayı yenileyiniz" bildirimi çıkar (10 dakika içinde ya da sekmeye dönüldüğünde).
+Paketten önce `package.json` içindeki sürüm artırılır: `npm version patch --no-git-tag-version` (2.0.1 → 2.0.2). Son hane 9 olunca bir üst haneye geçilir, 2.0.9'dan sonra 2.1.0 gelir: `npm version minor --no-git-tag-version`. Ana sürüm 2'dir: 1 eski portal sayılır, bu portal sıfırdan yazılan yeni hali. Sürüm ve derleme zamanı giriş ekranının altında ve panelin alt bilgisinde görünür; kullanıcı sayfasının güncel olup olmadığını buradan anlar. Kurulumdan sonra açık kalan sekmelerde "yeni sürüm yayınlandı, sayfayı yenileyiniz" bildirimi çıkar (10 dakika içinde ya da sekmeye dönüldüğünde).
 
 `portal.env`, `logs` ve `Faturalar` korunur, yalnızca uygulama klasörü yenilenir. Zip önce sunucuya kopyalanır: `\\tsclient` üzerinden doğrudan açarken bağlantı kesilirse `Expand-Archive` yarıda kalıp açtıklarını geri siliyor ve `app` klasörü boş kalıyordu (7 Aralık). Kopyalama başarısız olursa sonraki satırlar çalıştırılmaz, site eski sürümle açık kalır:
 

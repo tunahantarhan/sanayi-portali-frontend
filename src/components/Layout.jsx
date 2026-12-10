@@ -442,7 +442,6 @@ export default function Layout() {
           <QuickSearch className="w-full max-w-lg rounded-xl border border-gray-300 bg-gray-50/90 px-4 py-2.5 transition-all duration-200 focus-within:border-brand focus-within:bg-white focus-within:ring-2 focus-within:ring-brand/15 shadow-sm" />
 
           <div className="flex items-center space-x-5">
-            
             {/* Masaüstü Bildirim Zili & Popover */}
             {SHOW_NOTIFICATIONS && (
             <div className="relative" ref={desktopNotificationRef}>

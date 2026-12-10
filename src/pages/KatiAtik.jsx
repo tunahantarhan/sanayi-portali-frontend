@@ -9,6 +9,7 @@ import FileLink from '../components/ui/FileLink';
 import { ErrorState } from '../components/ui/PageState';
 import { formatDate, formatNumber, toTimestamp } from '../utils/format';
 import { sortList, nextSort } from '../utils/sort';
+import ParselLabel from '../components/ui/ParselLabel';
 
 // Tarih ve belgeler dışındaki sütunlar, hiçbir kayıtta değeri yoksa gizlenir.
 // wrap: uzun metin alt satıra geçer; align right: sayı.
@@ -102,6 +103,7 @@ export default function KatiAtik() {
                     <tr key={k.id} className='transition-colors hover:bg-gray-50/50'>
                       <td className='whitespace-nowrap px-6 py-4 text-sm font-semibold text-gray-900'>
                         {formatDate(k.tarih)}
+                        <ParselLabel parsel={k.kayitParsel} />
                       </td>
                       {columns.map((c) => (
                         <td

@@ -86,7 +86,9 @@ export const getDashboardData = () =>
 export const getConsumption = () =>
   isMockFor('consumption') ? mockApi.getConsumption() : get('/consumption');
 
-// GET /api/alerts -> { data: [{ id, tur, baslik, aciklama, tutar, sonTarih, dosyalar }] }
+// GET /api/alerts -> { data: [{ id, tur, baslik, aciklama, tutar, sonTarih, dosyalar, kayitParsel? }] }
+//   Vergi numarasına bağlı bütün firma kayıtlarının uyarıları gelir; birden fazla kayıt varsa her
+//   uyarıda kaydın parselleri `kayitParsel` olarak bulunur (işgaliye kayıtlarında da).
 export const getAlerts = () =>
   (isMockFor('alerts') ? mockApi.getAlerts() : get('/alerts')).then((r) => r.data);
 
@@ -122,11 +124,14 @@ export const getApplications = () =>
   );
 
 // POST /api/applications (multipart/form-data: turId, konu, detay, files[]) -> { id, evrakNo }
-export const submitApplication = ({ turId, konu, detay, files }) => {
+// firmaId: birden fazla parseli olan firmada başvurunun açılacağı kayıt; ara katman yalnızca
+// oturumdaki kayıtlardan birini kabul eder (403). Tek parselde gönderilmez.
+export const submitApplication = ({ turId, firmaId, konu, detay, files }) => {
   if (isMockFor('applicationSubmit'))
-    return mockApi.createApplication({ turId, konu, detay, files });
+    return mockApi.createApplication({ turId, firmaId, konu, detay, files });
   const form = new FormData();
   form.append('turId', String(turId));
+  if (firmaId != null) form.append('firmaId', String(firmaId));
   form.append('konu', konu);
   form.append('detay', detay);
   files.forEach((file) => form.append('files[]', file));
@@ -165,6 +170,14 @@ export const getKatiAtikList = () =>
 //   Kalan gün ve süre uyarısı bitisTarihi'nden hesaplanır (utils/warnings.js).
 export const getKanalIzinleri = () =>
   (isMockFor('kanalIzinleri') ? mockApi.getKanalIzinleri() : get('/kanal-izinleri')).then(
+    (r) => r.data
+  );
+
+// GET /api/kanal-izinleri/uyarilar -> { data: [...] }  aynı kayıtlar, ama vergi numarasına bağlı
+//   bütün parsellerden, belgeler olmadan; birden fazla parsel varsa her kayıtta kayitParsel.
+//   Ana sayfadaki süre uyarıları bundan üretilir (seçili parsel değişse de aynı uyarılar görünür).
+export const getKanalIzinUyarilari = () =>
+  (isMockFor('kanalIzinleri') ? mockApi.getKanalIzinleri() : get('/kanal-izinleri/uyarilar')).then(
     (r) => r.data
   );
 

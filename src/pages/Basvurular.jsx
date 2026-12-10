@@ -16,6 +16,8 @@ import {
   Shovel,
 } from 'lucide-react';
 import { getApplicationTypes, getApplications, submitApplication, fileUrls } from '../services/api';
+import { useAuth } from '../auth/AuthContext';
+import ParselLabel from '../components/ui/ParselLabel';
 import { tenantConfig } from '../config';
 import { isUnavailable } from '../services/http';
 import useApi from '../hooks/useApi';
@@ -25,7 +27,7 @@ import usePagination from '../hooks/usePagination';
 import FileLink from '../components/ui/FileLink';
 import SegmentedTabs from '../components/ui/SegmentedTabs';
 import { ErrorState, LoadingState } from '../components/ui/PageState';
-import { formatDate, formatFileSize, toTimestamp } from '../utils/format';
+import { formatDate, formatFileSize, parselAdi, toTimestamp } from '../utils/format';
 import { sortList, nextSort } from '../utils/sort';
 
 // Gerçek veriyle çalışan sürümde evrak gönderimi (ERP POST) bağlanana kadar form gönderilmez;
@@ -67,7 +69,8 @@ const CHANNEL_TABS = [
 const CHANNEL_LABELS = { portal: 'Portal', dilekce: 'Dilekçe' };
 const inChannelTab = (app, tab) => (tab === 'osb') === (app.kanal === 'osb');
 
-const EMPTY_FORM = { turId: null, konu: '', detay: '', files: [] };
+// firmaId: başvurunun açılacağı parsel (firma kaydı); boşsa seçili kayıt (10 Aralık).
+const EMPTY_FORM = { turId: null, firmaId: null, konu: '', detay: '', files: [] };
 const STEPS = ['Başvuru Türü', 'Detaylar', 'Evrak & Onay'];
 
 function StatusBadge({ status }) {
@@ -169,6 +172,9 @@ function KaziFormStatus({ form }) {
 export default function Basvurular() {
   const types = useApi(getApplicationTypes);
   const applications = useApi(getApplications);
+  const { firma } = useAuth();
+  const firmalar = firma?.firmalar || [];
+  const multiParcel = firmalar.length > 1;
 
   const [activeMainTab, setActiveMainTab] = useState('yeni');
 
@@ -311,6 +317,7 @@ export default function Basvurular() {
     try {
       const res = await submitApplication({
         turId: formData.turId,
+        firmaId: multiParcel ? (formData.firmaId ?? firma.firmaId) : null,
         konu: formData.konu.trim(),
         detay: formData.detay.trim(),
         files: formData.files,
@@ -374,6 +381,26 @@ export default function Basvurular() {
           <div className='rounded-lg bg-gray-50 px-4 py-2 text-sm text-gray-600'>
             Başvuru türü: <strong className='text-gray-800'>{selectedType?.ad}</strong>
           </div>
+          {/* Birden fazla parsel varsa başvuru seçilen parselin kaydına açılır (10 Aralık) */}
+          {multiParcel && (
+            <div>
+              <label htmlFor='parsel' className='mb-2 block text-sm font-medium text-gray-700'>
+                Başvurunun ilgili olduğu parsel
+              </label>
+              <select
+                id='parsel'
+                value={String(formData.firmaId ?? firma.firmaId)}
+                onChange={(e) => setFormData({ ...formData, firmaId: e.target.value })}
+                className='block w-full rounded-xl border border-gray-300 bg-gray-50 p-3 text-gray-900 focus:border-brand focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20'
+              >
+                {firmalar.map((f) => (
+                  <option key={f.id} value={String(f.id)}>
+                    {parselAdi(f)} · {f.isim}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label htmlFor='konu' className='mb-2 block text-sm font-medium text-gray-700'>
               Konu
@@ -771,6 +798,7 @@ export default function Basvurular() {
                                   {CHANNEL_LABELS[app.kanal]}
                                 </p>
                               )}
+                              <ParselLabel parsel={app.kayitParsel} />
                             </td>
                             <td className='px-6 py-4 text-sm text-gray-700'>
                               <p className='font-medium'>{app.evrakTipi}</p>

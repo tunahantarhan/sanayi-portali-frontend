@@ -8,6 +8,7 @@ import Pagination from '../components/ui/Pagination';
 import usePagination from '../hooks/usePagination';
 import { LoadingState, ErrorState, EmptyState } from '../components/ui/PageState';
 import { formatDate, formatRelative } from '../utils/format';
+import ParselLabel from '../components/ui/ParselLabel';
 
 // İlk sekme açılışta seçilidir; KEP yazısı az olduğu için SMS ve e-posta önde.
 const TABS = [
@@ -63,7 +64,9 @@ function KepList() {
           <div className='min-w-0 flex-1'>
             <h3 className='text-sm font-bold text-gray-900'>{kep.konu}</h3>
             <p className='mt-0.5 text-xs text-gray-500'>
-              {[kep.gonderen, formatDate(kep.tarih)].filter(Boolean).join(' · ')}
+              {[kep.gonderen, formatDate(kep.tarih), kep.kayitParsel && `Parsel ${kep.kayitParsel}`]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
             {kep.ozet && (
               <p className='mt-2 whitespace-pre-line text-sm text-gray-600'>{kep.ozet}</p>
@@ -133,6 +136,7 @@ function MessageList() {
                       {formatRelative(m.tarih)}
                     </span>
                   </div>
+                  <ParselLabel parsel={m.kayitParsel} />
                   <p className='mt-1 whitespace-pre-line text-sm text-gray-600'>{m.icerik}</p>
                   <div className='mt-2 flex flex-wrap items-center gap-3 text-xs text-gray-500'>
                     <span>{ch.label}</span>

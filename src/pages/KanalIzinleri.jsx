@@ -11,6 +11,7 @@ import { ErrorState } from '../components/ui/PageState';
 import { daysUntil, formatDate, formatDaysLeft, toTimestamp } from '../utils/format';
 import { expiryTone, hasValidKanalIzni } from '../utils/warnings';
 import { sortList, nextSort } from '../utils/sort';
+import ParselLabel from '../components/ui/ParselLabel';
 
 // Kanal Bağlantı İzni (5 Aralık, Ahmet Bey): kanal bağlantı ve deşarj (kalite kontrol vb.) izin
 // belgeleri. Yalnızca üç onayı tamamlanmış kayıtlar listelenir. Kalan gün, Firmam'daki izin kartıyla
@@ -118,6 +119,7 @@ export default function KanalIzinleri() {
                           {k.turAd || (
                             <span className='font-normal text-gray-400'>Türü belirtilmemiş</span>
                           )}
+                          <ParselLabel parsel={k.kayitParsel} />
                         </td>
                         <td className='whitespace-nowrap px-6 py-4 text-sm text-gray-500'>
                           {k.evrakNo || '—'}

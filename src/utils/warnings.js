@@ -71,20 +71,30 @@ export const buildExpiryWarnings = (profile, kanalIzinleri) => {
     }
   });
 
-  const kanalGecerli = hasValidKanalIzni(kanalIzinleri);
-  currentKanalIzinleri(kanalIzinleri).forEach((k) => {
-    const days = daysUntil(k.bitisTarihi);
-    if (days !== null && days < 0 && kanalGecerli) return;
-    if (days !== null && days <= kanalDays) {
-      warnings.push({
-        id: `kanal-${k.id}`,
-        kind: 'kanal',
-        title: `${k.turAd || 'Kanal bağlantı izni'} ${days < 0 ? 'süresi doldu' : 'yenileme'}`,
-        text: `${k.evrakNo ? `${k.evrakNo} no'lu ` : ''}izin belgenizin süresi`,
-        date: k.bitisTarihi,
-        days,
-      });
-    }
+  // Birden fazla parsel varsa geçerli izin kuralı her parselde ayrı uygulanır (10 Aralık): bir
+  // parseldeki yeni izin, başka parseldeki süresi dolmuş izni gizlemez.
+  const byParsel = new Map();
+  (kanalIzinleri || []).forEach((k) => {
+    const key = k.kayitParsel || '';
+    byParsel.set(key, [...(byParsel.get(key) || []), k]);
+  });
+  byParsel.forEach((izinler) => {
+    const kanalGecerli = hasValidKanalIzni(izinler);
+    currentKanalIzinleri(izinler).forEach((k) => {
+      const days = daysUntil(k.bitisTarihi);
+      if (days !== null && days < 0 && kanalGecerli) return;
+      if (days !== null && days <= kanalDays) {
+        warnings.push({
+          id: `kanal-${k.id}`,
+          kind: 'kanal',
+          title: `${k.turAd || 'Kanal bağlantı izni'} ${days < 0 ? 'süresi doldu' : 'yenileme'}`,
+          text: `${k.evrakNo ? `${k.evrakNo} no'lu ` : ''}izin belgenizin süresi`,
+          date: k.bitisTarihi,
+          days,
+          parsel: k.kayitParsel || null,
+        });
+      }
+    });
   });
 
   return warnings.sort((a, b) => a.days - b.days);

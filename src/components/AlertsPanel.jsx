@@ -43,6 +43,11 @@ export default function AlertsPanel({ alerts, expiryWarnings = [], className = '
                       {ALERT_TYPE_LABELS[alert.tur] || alert.baslik}
                     </p>
                     <p className='mt-0.5 text-sm text-gray-700'>{alert.aciklama}</p>
+                    {alert.kayitParsel && (
+                      <p className='mt-0.5 text-xs font-medium text-gray-500'>
+                        Parsel {alert.kayitParsel}
+                      </p>
+                    )}
                   </div>
                 </div>
                 {alert.tutar != null && (
@@ -104,6 +109,9 @@ function ExpiryCard({ warning: w }) {
                 ? 'Başvuru & Evrak Takip ekranından yenileme başvurusu yapabilirsiniz.'
                 : 'Cezai duruma düşmemek için teminatınızı yenileyiniz.'}
             </p>
+            {w.parsel && (
+              <p className='mt-0.5 text-xs font-medium text-gray-500'>Parsel {w.parsel}</p>
+            )}
           </div>
         </div>
         <span className='shrink-0 rounded-md bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700'>

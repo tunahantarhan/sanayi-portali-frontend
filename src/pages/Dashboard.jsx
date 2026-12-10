@@ -25,7 +25,7 @@ import {
   getDashboardData,
   getAlerts,
   getFirmProfile,
-  getKanalIzinleri,
+  getKanalIzinUyarilari,
   getConsumption,
   getRecentNotices,
   fileUrls,
@@ -33,6 +33,7 @@ import {
 import { isUnavailable } from '../services/http';
 import useApi from '../hooks/useApi';
 import AlertsPanel from '../components/AlertsPanel';
+import ParcelSelect from '../components/FirmSwitcher';
 import Modal from '../components/ui/Modal';
 import FileLink from '../components/ui/FileLink';
 import { LoadingState, ErrorState, EmptyState } from '../components/ui/PageState';
@@ -260,7 +261,7 @@ export default function Dashboard() {
   const consumption = useApi(SHOW_CONSUMPTION ? getConsumption : noConsumption);
   const alerts = useApi(getAlerts);
   const profile = useApi(getFirmProfile);
-  const kanal = useApi(SHOW_KANAL ? getKanalIzinleri : noKanal);
+  const kanal = useApi(SHOW_KANAL ? getKanalIzinUyarilari : noKanal);
 
   const [selectedAnnouncement, setSelectedAnnouncement] = useState(null);
   const [showAllAnnouncements, setShowAllAnnouncements] = useState(false);
@@ -312,6 +313,9 @@ export default function Dashboard() {
           </button>
         </div>
       )}
+
+      {/* Birden fazla parselde grafikler seçili parsele aittir; listeler bütün parselleri gösterir */}
+      <ParcelSelect className='mb-3' />
 
       {consumptionTypes.length > 0 && (
         <div className={`mb-8 grid gap-6 ${CONSUMPTION_GRID[consumptionTypes.length]}`}>
@@ -514,6 +518,9 @@ export default function Dashboard() {
                       ? 'Başvuru & Evrak Takip ekranından yenileme başvurusu yapabilirsiniz.'
                       : 'Cezai duruma düşmemek için teminatınızı yenileyiniz.'}
                   </p>
+                  {w.parsel && (
+                    <p className='mt-1 text-xs font-medium opacity-80'>Parsel {w.parsel}</p>
+                  )}
                 </div>
               );
             })}

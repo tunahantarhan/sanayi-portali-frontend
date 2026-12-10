@@ -14,6 +14,7 @@ import {
   Printer,
 } from 'lucide-react';
 import { getInvoices, fileUrls } from '../services/api';
+import { useAuth } from '../auth/AuthContext';
 import { tenantConfig } from '../config';
 import useApi from '../hooks/useApi';
 import FileLink from '../components/ui/FileLink';
@@ -182,6 +183,8 @@ function InvoiceItemRows({ items, cols }) {
 }
 
 export default function Faturalar() {
+  const { firma } = useAuth();
+  const firmRecords = firma?.firmalar || [];
   const { data, loading, error, reload } = useApi(getInvoices);
   const invoices = useMemo(
     () => recentInvoices(data?.data).filter((inv) => groupOfType(inv.tip)),
@@ -311,6 +314,17 @@ export default function Faturalar() {
           <p>
             Portal üzerinden online ödeme henüz aktif değildir. Faturalarınızı banka kanalları
             üzerinden ödeyebilirsiniz.
+          </p>
+        </div>
+      )}
+
+      {firmRecords.length > 1 && (
+        <div className='mb-6 flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-800'>
+          <Info className='mt-0.5 h-4 w-4 shrink-0' />
+          <p>
+            Vergi numaranıza bağlı {firmRecords.length} parsel var. Bu listede bütün
+            parsellerinizin faturaları birlikte yer alır; tesisat numarasından ayırt
+            edebilirsiniz. Ana sayfadaki tüketim grafikleri seçili parsele aittir.
           </p>
         </div>
       )}

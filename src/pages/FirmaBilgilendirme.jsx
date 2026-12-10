@@ -49,6 +49,8 @@ const period = (k) => {
 
 // ---- Sütunlar ----
 // sort: sıralama değeri, render: hücre, optional: hiçbir kayıtta değer yoksa sütun gizlenir.
+// alsoShowFor: sütunun gösterilmesi için bakılan ek alanlar.
+const hasValue = (v) => v != null && v !== '';
 // fileUrl: dosya sütunu. collapse: dosyalar hücrede değil, düğmeyle satırın altında açılır
 // (işgaliyede bir kayıtta 20'ye yakın fotoğraf olabiliyor, satır onların boyuna uzuyordu).
 
@@ -60,7 +62,7 @@ const isgaliyeColumns = [
     render: (k) => (
       <>
         <span className='font-medium text-gray-900'>{k.tur || 'İşgaliye'}</span>
-        {k.parsel && muted(`Parsel ${k.parsel}`)}
+        {(k.parsel || k.kayitParsel) && muted(`Parsel ${k.parsel || k.kayitParsel}`)}
         {k.aciklama && (
           <span className='mt-0.5 block min-w-[10rem] max-w-xs whitespace-normal text-xs text-gray-500'>
             {k.aciklama}
@@ -140,10 +142,12 @@ const alertColumns = (extra, amountLabel, after = []) => [
     key: 'cariKod',
     label: 'Parsel / Cari Hesap',
     optional: true,
-    sort: (a) => a.parsel || a.cariKod || '',
+    alsoShowFor: ['parsel', 'kayitParsel'],
+    // Birden fazla firma kaydı varsa ERP parseli yoksa kaydın parseli yazılır (kayitParsel).
+    sort: (a) => a.parsel || a.kayitParsel || a.cariKod || '',
     render: (a) => (
       <>
-        {a.parsel ? `Parsel ${a.parsel}` : '—'}
+        {a.parsel || a.kayitParsel ? `Parsel ${a.parsel || a.kayitParsel}` : '—'}
         {a.cariKod && muted(a.cariKod)}
       </>
     ),
@@ -284,7 +288,9 @@ function RecordTable({ tabKey, rows }) {
   const [openIds, setOpenIds] = useState([]); // dosyaları açık olan satırlar
 
   const columns = COLUMNS[tabKey].filter(
-    (c) => !c.optional || rows.some((r) => r[c.key] != null && r[c.key] !== '')
+    (c) =>
+      !c.optional ||
+      rows.some((r) => [r[c.key], ...(c.alsoShowFor || []).map((k) => r[k])].some(hasValue))
   );
 
   // Listeler kısa olduğu için her çizimde sıralanır (React Compiler gerekirse önbellekler).

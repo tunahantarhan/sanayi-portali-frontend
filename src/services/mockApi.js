@@ -155,8 +155,12 @@ export const mockApi = {
   getApplicationTypes: () => delay({ data: mockApplicationTypes }),
   getApplications: () => delay({ data: applications }),
 
-  async createApplication({ turId, konu, detay, files }) {
+  async createApplication({ turId, firmaId, konu, detay, files }) {
     const tur = mockApplicationTypes.find((t) => t.id === turId);
+    // Birden fazla parselde başvuru seçilen parselin kaydına açılır.
+    const kayit = firmaId
+      ? (storage.get()?.firmalar || []).find((f) => String(f.id) === String(firmaId))
+      : null;
     const id = Math.max(...applications.map((a) => a.id)) + 1;
     const today = new Date();
     const yyyyMmDd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -171,6 +175,7 @@ export const mockApi = {
         durum: 'islemde',
         gun: 0,
         kanal: 'portal',
+        ...(kayit?.parseller?.length && { kayitParsel: kayit.parseller.join(', ') }),
         talepDosyalari: files.map((f, i) => ({ id: `${id}-${i + 1}`, ad: f.name })),
         cevapDosyalari: [],
       },

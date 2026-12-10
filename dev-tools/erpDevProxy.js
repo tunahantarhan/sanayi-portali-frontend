@@ -409,8 +409,9 @@ async function submitApplication(ctx, firm, req, res) {
   if (!submitAllowed(ctx.env, firm.vergiNo)) {
     return sendError(res, 403, 'SUBMIT_CLOSED', 'Başvuru gönderimi henüz açılmadı.');
   }
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  if (!firmaId) return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+  if (!firmaIdFor(ctx, firm, 'evrak')) {
+    return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+  }
   const contentType = req.headers['content-type'] || '';
   if (!contentType.startsWith('multipart/form-data')) {
     return sendError(res, 415, 'BAD_FORM', 'Form biçimi geçersiz.');
@@ -430,6 +431,12 @@ async function submitApplication(ctx, firm, req, res) {
     return sendError(res, 400, 'BAD_FORM', 'Form okunamadı.');
   }
 
+  // Birden fazla parsel varsa başvuru formda seçilen parselin kaydına açılır; yalnızca oturumdaki
+  // kayıtlardan biri kabul edilir (10 Aralık). Seçilmezse seçili kayıt.
+  const istenen = String(form.get('firmaId') || '');
+  const kayit = istenen ? recordsOf(ctx, firm).find(({ firm: f }) => String(f.firmaId) === istenen) : null;
+  if (istenen && !kayit) return sendError(res, 403, 'FORBIDDEN', 'Bu parsel için başvuru yapılamaz.');
+  const firmaId = firmaIdFor(ctx, kayit ? kayit.firm : firm, 'evrak');
   const turId = String(form.get('turId') || '');
   const konu = String(form.get('konu') || '').trim();
   const detay = String(form.get('detay') || '').trim();
@@ -486,18 +493,24 @@ const DUYURU = {
   file: (id, firmaId) => `/api/v1/duyurular-dosya/${id}?firma_id=${encodeURIComponent(firmaId)}`,
 };
 
+// Duyurular bütün parsellerden toplanır; aynı duyuru birden fazla kayda gelirse bir kez gösterilir.
 async function loadDashboard(ctx, firm) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  return mapAnnouncements(firmaId ? await getErpList(ctx, DUYURU.list(firmaId)) : {});
+  const lists = await Promise.all(
+    recordsOf(ctx, firm).map(async ({ firm: f }) => {
+      const firmaId = firmaIdFor(ctx, f, 'evrak');
+      return firmaId ? (await getErpList(ctx, DUYURU.list(firmaId))).data || [] : [];
+    })
+  );
+  const tekil = [...new Map(lists.flat().map((d) => [String(d.duyuru_no), d])).values()];
+  return mapAnnouncements({ data: tekil });
 }
 
-// Duyuru eki, yalnızca firmanın duyuru listesinde varsa indirilir.
+// Duyuru eki, yalnızca firmanın (herhangi bir parselinin) duyuru listesinde varsa indirilir.
 async function sendAnnouncementFile(ctx, firm, id, res) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  const firmaId = await recordWith(ctx, firm, 'evrak', async (fid) =>
+    hasAnnouncementFile(await getErpList(ctx, DUYURU.list(fid)), id)
+  );
   if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  if (!hasAnnouncementFile(await getErpList(ctx, DUYURU.list(firmaId)), id)) {
-    return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  }
   return pipeErpFile(ctx, DUYURU.file(id, firmaId), res);
 }
 
@@ -511,18 +524,17 @@ const EVSEL_ATIK = {
 };
 
 async function loadEvselAtik(ctx, firm) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  return mapEvselAtik(firmaId ? (await getErpList(ctx, EVSEL_ATIK.list(firmaId))).data : []);
+  return eachRecord(ctx, firm, 'evrak', async (firmaId) =>
+    mapEvselAtik((await getErpList(ctx, EVSEL_ATIK.list(firmaId))).data).data
+  );
 }
 
 // Form veya ek (tur: 'form' | 'dosya'), yalnızca firmanın portalde gösterilen kaydına aitse indirilir.
 async function sendEvselAtikFile(ctx, firm, id, tur, res) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  const firmaId = await recordWith(ctx, firm, 'evrak', async (fid) =>
+    hasEvselAtikFile((await getErpList(ctx, EVSEL_ATIK.list(fid))).data, id, tur)
+  );
   if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  const { data } = await getErpList(ctx, EVSEL_ATIK.list(firmaId));
-  if (!hasEvselAtikFile(data, id, tur)) {
-    return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  }
   return pipeErpFile(ctx, EVSEL_ATIK[tur](id, firmaId), res);
 }
 
@@ -544,18 +556,29 @@ async function loadKanalIzinData(ctx, firmaId) {
 }
 
 async function loadKanalIzinleri(ctx, firm) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  if (!firmaId) return { data: [] };
-  const { records, evraklar } = await loadKanalIzinData(ctx, firmaId);
-  return mapKanalIzinleri(records, evraklar);
+  return eachRecord(ctx, firm, 'evrak', async (firmaId) => {
+    const { records, evraklar } = await loadKanalIzinData(ctx, firmaId);
+    return mapKanalIzinleri(records, evraklar).data;
+  });
 }
 
-// Belge, yalnızca firmanın izin kaydının bağlı evrakında görünen dosyaysa indirilir.
+// Ana sayfa uyarıları için aynı liste, belgesiz: evrak listeleri okunmaz (her parsel için bir istek
+// az). Kayıtlardan biri okunamazsa hata döner; eksik listeyle "uyarı yok" denmez.
+async function loadKanalIzinUyarilari(ctx, firm) {
+  return eachRecord(ctx, firm, 'evrak', async (firmaId) => {
+    const { data: records = [] } = await getErpList(ctx, KANAL_IZIN.list(firmaId));
+    // eslint-disable-next-line no-unused-vars
+    return mapKanalIzinleri(records).data.map(({ belgeler, ...k }) => k);
+  });
+}
+
 async function sendKanalIzinBelge(ctx, firm, id, detayId, res) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  const { records, evraklar } = await loadKanalIzinData(ctx, firmaId);
-  const evrakId = kanalIzinBelgeEvrakId(records, evraklar, id, detayId);
+  let evrakId = null;
+  await recordWith(ctx, firm, 'evrak', async (firmaId) => {
+    const { records, evraklar } = await loadKanalIzinData(ctx, firmaId);
+    evrakId = kanalIzinBelgeEvrakId(records, evraklar, id, detayId);
+    return evrakId != null;
+  });
   if (evrakId == null) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
   return pipeErpFile(ctx, EVRAK.file(evrakId, detayId), res);
 }
@@ -568,8 +591,12 @@ const KATI_ATIK = {
 };
 
 async function loadKatiAtik(ctx, firm) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  const records = firmaId ? (await getErpList(ctx, KATI_ATIK.list(firmaId))).data || [] : [];
+  return eachRecord(ctx, firm, 'evrak', async (firmaId) =>
+    loadKatiAtikOf(ctx, (await getErpList(ctx, KATI_ATIK.list(firmaId))).data || [])
+  );
+}
+
+function loadKatiAtikOf(ctx, records) {
   // Servis değişirse fark edilsin diye: yalnızca alan adları ve durum metinleri yazılır.
   const [first] = records;
   const missing = first ? KATI_ATIK_FIELDS.filter((f) => !(f in first)) : [];
@@ -584,17 +611,15 @@ async function loadKatiAtik(ctx, firm) {
     for (const k of hidden) counts[k.durum_text] = (counts[k.durum_text] || 0) + 1;
     ctx.log(`cop-takipleri: onaysız kayıtlar gösterilmedi: ${JSON.stringify(counts)}`);
   }
-  return mapKatiAtik(records);
+  return mapKatiAtik(records).data;
 }
 
 // Dosya, yalnızca oturumdaki firmanın kaydına aitse indirilir.
 async function sendKatiAtikFile(ctx, firm, id, slot, res) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  const firmaId = await recordWith(ctx, firm, 'evrak', async (fid) =>
+    hasKatiAtikFile((await getErpList(ctx, KATI_ATIK.list(fid))).data, id, slot)
+  );
   if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  const { data } = await getErpList(ctx, KATI_ATIK.list(firmaId));
-  if (!hasKatiAtikFile(data, id, slot)) {
-    return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  }
   return pipeErpFile(ctx, KATI_ATIK.file(id, slot, firmaId), res);
 }
 
@@ -784,34 +809,39 @@ const KAZI = {
 };
 
 async function loadApplications(ctx, firm) {
-  const id = firmaIdFor(ctx, firm, 'evrak');
-  if (!id) return mapApplications({});
-  // Kazı servisi yanıt vermezse evrak listesi yine gösterilir, yalnızca onay bilgisi eksik kalır.
-  const [body, kazi] = await Promise.all([
-    getErpList(ctx, EVRAK.list(id)),
-    getErpList(ctx, KAZI.list(id)).catch((err) => {
-      ctx.log(`kazı formları alınamadı: ${err.message}`);
-      return null;
-    }),
-  ]);
-  return withKaziForms(mapApplications(body), kazi);
+  return eachRecord(ctx, firm, 'evrak', async (id) => {
+    // Kazı servisi yanıt vermezse evrak listesi yine gösterilir, yalnızca onay bilgisi eksik kalır.
+    const [body, kazi] = await Promise.all([
+      getErpList(ctx, EVRAK.list(id)),
+      getErpList(ctx, KAZI.list(id)).catch((err) => {
+        ctx.log(`kazı formları alınamadı: ${err.message}`);
+        return null;
+      }),
+    ]);
+    return withKaziForms(mapApplications(body), kazi).data;
+  });
 }
 
 // Kazı formu, yalnızca oturumdaki firmanın evrakına bağlıysa ve bütün bölümler onayladıysa indirilir.
 async function sendKaziForm(ctx, firm, evrakId, res) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  let form = null;
+  const firmaId = await recordWith(ctx, firm, 'evrak', async (fid) => {
+    form = kaziFormOf((await getErpList(ctx, KAZI.list(fid))).data, evrakId);
+    return Boolean(form && isKaziFormReady(form));
+  });
   if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Form bulunamadı.');
-  const form = kaziFormOf((await getErpList(ctx, KAZI.list(firmaId))).data, evrakId);
-  if (!form || !isKaziFormReady(form)) return sendError(res, 404, 'NOT_FOUND', 'Form bulunamadı.');
   return pipeErpFile(ctx, KAZI.file(form.id, firmaId), res);
 }
 
 // Dosya, yalnızca oturumdaki firmanın evrakına aitse indirilir.
 async function sendApplicationFile(ctx, firm, evrakId, detayId, res) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  const list = await getErpList(ctx, EVRAK.list(firmaId));
-  const evrak = (list.data || []).find((k) => String(k.id) === evrakId);
+  let evrak = null;
+  await recordWith(ctx, firm, 'evrak', async (fid) => {
+    evrak = ((await getErpList(ctx, EVRAK.list(fid))).data || []).find(
+      (k) => String(k.id) === evrakId
+    );
+    return Boolean(evrak && applicationFiles(evrak).some((f) => f.id === detayId));
+  });
   if (!evrak || !applicationFiles(evrak).some((f) => f.id === detayId)) {
     return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
   }
@@ -847,17 +877,22 @@ const NOTICES = {
     `/api/v1/kep-sms-email-dosya/${id}/${index}?firma_id=${encodeURIComponent(firmaId)}`,
 };
 
-const loadNotices = (map) => async (ctx, firm) => {
-  const id = firmaIdFor(ctx, firm, 'kep');
-  return map(id ? await getErpList(ctx, NOTICES.list(id)) : {});
-};
+// Parsellerden toplanan bildirimler yine en yeni üstte.
+const newestFirst = ({ data }) => ({
+  data: data.sort((a, b) => String(b.tarih || '').localeCompare(String(a.tarih || ''))),
+});
+
+const loadNotices = (map) => async (ctx, firm) =>
+  newestFirst(
+    await eachRecord(ctx, firm, 'kep', async (id) => map(await getErpList(ctx, NOTICES.list(id))).data)
+  );
 
 // Ek, yalnızca oturumdaki firmanın gönderilmiş bir kaydına aitse indirilir.
 async function sendNoticeFile(ctx, firm, id, index, res) {
-  const firmaId = firmaIdFor(ctx, firm, 'kep');
+  const firmaId = await recordWith(ctx, firm, 'kep', async (fid) =>
+    hasNoticeFile(await getErpList(ctx, NOTICES.list(fid)), id, index)
+  );
   if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  const list = await getErpList(ctx, NOTICES.list(firmaId));
-  if (!hasNoticeFile(list, id, index)) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
   return pipeErpFile(ctx, NOTICES.file(id, index, firmaId), res);
 }
 
@@ -873,9 +908,14 @@ function evrakFilePath(indirUrl) {
 }
 
 async function loadIsgaliye(ctx, firm) {
-  const id = firmaIdFor(ctx, firm, 'isg');
-  const list = id ? (await getErpList(ctx, ALERT_SOURCES.isg.list(id))).data || [] : [];
-  return { data: list.map(mapIsgaliye) };
+  const lists = await Promise.all(
+    recordsOf(ctx, firm).map(async ({ firm: f, parsel }) => {
+      const id = firmaIdFor(ctx, f, 'isg');
+      const list = id ? (await getErpList(ctx, ALERT_SOURCES.isg.list(id))).data || [] : [];
+      return list.map((k) => withRecord(mapIsgaliye(k), parsel));
+    })
+  );
+  return { data: uniqueById(lists.flat()) };
 }
 
 // Yalnızca deneme için: ERP_DEV_TEST_FIRMA="isg=1078,et=2900" ile her kaynak ayrı bir test
@@ -902,36 +942,90 @@ async function loadTakip(ctx, firm) {
   return { borc, et, dbs };
 }
 
-const loadAlerts = async (ctx, firm) => mapAlerts(await loadTakip(ctx, firm));
+// Uyarılar ve işgaliye, vergi numarasına bağlı bütün firma kayıtlarından toplanır: firma hangi kaydı
+// seçmiş olursa olsun diğer kayıttaki borç ve teminat eksikliği de ana sayfada görünür (9 Aralık).
+// Birden fazla kayıt varsa her uyarıya kaydın parselleri `kayitParsel` olarak eklenir.
+// Kayıtlardan biri okunamazsa hata döner; eksik listeyle "uyarı yok" denmez.
+const recordsOf = (ctx, firm) => {
+  const firmalar = firm?.firmalar || [];
+  if (firmalar.length < 2 || Object.keys(ctx.testFirms).length) return [{ firm, parsel: null }];
+  return firmalar.map((f) => ({
+    firm: { ...firm, firmaId: f.id },
+    parsel: f.parseller?.length ? f.parseller.join(', ') : null,
+  }));
+};
+
+const withRecord = (item, parsel) => (parsel ? { ...item, kayitParsel: parsel } : item);
+
+const uniqueById = (items) => [...new Map(items.map((x) => [String(x.id), x])).values()];
+
+// Listeler bütün parsellerden (vergi numarasına bağlı firma kayıtlarından) toplanır; seçili parsel
+// yalnızca tüketim grafiklerini ve Firmam'ı belirler (10 Aralık, kullanıcı kararı:
+// "bir var bir yok olmasın"). load(firmaId, kayıtFirm) kaydın listesini dizi olarak döndürür; birden
+// fazla parsel varsa her öğeye `kayitParsel` eklenir. Bir kayıt okunamazsa hata döner, eksik liste
+// gösterilmez.
+async function eachRecord(ctx, firm, source, load) {
+  const lists = await Promise.all(
+    recordsOf(ctx, firm).map(async ({ firm: f, parsel }) => {
+      const firmaId = firmaIdFor(ctx, f, source);
+      if (!firmaId) return [];
+      return (await load(firmaId, f)).map((item) => withRecord(item, parsel));
+    })
+  );
+  return { data: uniqueById(lists.flat()) };
+}
+
+// Dosya indirmede: dosyanın ait olduğu kaydın firma id'si (test(firmaId) true dönen ilk kayıt) ya
+// da null. Dosya ancak oturumdaki kayıtlardan birinin listesindeyse verilir.
+async function recordWith(ctx, firm, source, test) {
+  for (const { firm: f } of recordsOf(ctx, firm)) {
+    const firmaId = firmaIdFor(ctx, f, source);
+    if (firmaId && (await test(firmaId))) return firmaId;
+  }
+  return null;
+}
+
+async function loadAlerts(ctx, firm) {
+  const lists = await Promise.all(
+    recordsOf(ctx, firm).map(async ({ firm: f, parsel }) =>
+      mapAlerts(await loadTakip(ctx, f)).data.map((alert) => withRecord(alert, parsel))
+    )
+  );
+  return { data: uniqueById(lists.flat()) };
+}
 
 // KEP yazıları iki yerden gelir: kep-sms-email ve takip servisleri. Biri yanıt vermezse hata
 // gösterilir; eksik listeyle "KEP yazısı yok" denmez.
 async function loadKep(ctx, firm) {
-  const id = firmaIdFor(ctx, firm, 'kep');
-  const [notices, takip] = await Promise.all([
-    id ? getErpList(ctx, NOTICES.list(id)) : {},
-    loadTakip(ctx, firm),
-  ]);
-  return mapKep(notices, takip);
+  return newestFirst(await eachRecord(ctx, firm, 'kep', async (id, f) => {
+    const [notices, takip] = await Promise.all([
+      getErpList(ctx, NOTICES.list(id)),
+      loadTakip(ctx, f),
+    ]);
+    return mapKep(notices, takip).data;
+  }));
 }
 
-// Dosya, yalnızca oturumdaki firmanın kaydına aitse indirilir (gerçek backend'de de böyle olmalı).
+// Dosya, yalnızca oturumdaki vergi numarasına bağlı firma kayıtlarından birine aitse indirilir
+// (uyarılar bütün kayıtlardan toplandığı için; gerçek backend'de de böyle olmalı).
 async function sendAlertFile(ctx, firm, fileId, res) {
   const m = alertFileIdPattern.exec(fileId);
   if (!m) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
   const [, source, kayitId, n] = m;
   const src = ALERT_SOURCES[source];
-  const firmaId = firmaIdFor(ctx, firm, source);
-  if (!firmaId) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
   // İşgaliye listesi ekranda da bütün sayfalarıyla okunur; takip servislerinde tek istek yapılır.
   const getList = source === 'isg' ? getErpList : getErpJson;
-  const list = await getList(ctx, src.list(firmaId));
-  const kayit = (list.data || []).find((k) => String(k.id) === kayitId);
-  const exists = kayit?.dosyalar?.some(
-    (d) => String(d[ALERT_FILE_KEYS[source]]) === n && !d.bulunamadi
-  );
-  if (!exists) return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
-  return pipeErpFile(ctx, src.file(kayitId, n), res);
+  for (const { firm: f } of recordsOf(ctx, firm)) {
+    const firmaId = firmaIdFor(ctx, f, source);
+    if (!firmaId) continue;
+    const list = await getList(ctx, src.list(firmaId));
+    const kayit = (list.data || []).find((k) => String(k.id) === kayitId);
+    const exists = kayit?.dosyalar?.some(
+      (d) => String(d[ALERT_FILE_KEYS[source]]) === n && !d.bulunamadi
+    );
+    if (exists) return pipeErpFile(ctx, src.file(kayitId, n), res);
+  }
+  return sendError(res, 404, 'NOT_FOUND', 'Dosya bulunamadı.');
 }
 
 // ---- Oturum ----
@@ -1489,6 +1583,12 @@ const dataRoutes = {
   '/api/kanal-izinleri': {
     needsFirmaId: true,
     load: loadKanalIzinleri,
+  },
+
+  // -> { data: [{ ...kanal izni, belgeler hariç, kayitParsel? }] }  bütün parseller, ana sayfa uyarıları
+  '/api/kanal-izinleri/uyarilar': {
+    needsFirmaId: true,
+    load: loadKanalIzinUyarilari,
   },
 
   // -> { data: [{ id, tarih, atikTuru, tasimaSekli, parsel, adet, durumText, dosyalar: [{ id, ad }] }] }

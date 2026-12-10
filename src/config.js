@@ -13,6 +13,8 @@ export const tenantConfig = {
   // Koyu (brand) zeminde kullanılan beyaz logo: giriş ve 404 başlığı. Verilmezse `logo` CSS ile
   // beyaza çevrilir. İDOSB'de düz beyaza çevirince deri şeklindeki "O" kayboluyordu; bu sürümde
   // deri yarı saydam, harfler beyaz (8 Aralık, Ahmet Bey "O harfini neden yuttuk").
+  // Ortalanınca göz deri şeklini merkez alıyor; "SB" "İD"den geniş olduğu için deri 4 px solda
+  // kalıyordu. Görselin solunda 8 px boşluk var, deri tam ortada (9 Aralık).
   logoLight: firmaLogoAcik,
   // Tarayıcı sekmesindeki ikon: logodaki deri şekli, kare kesilmiş hali.
   favicon,

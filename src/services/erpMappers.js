@@ -210,7 +210,7 @@ export const mapAlerts = ({ borc = [], et = [], dbs = [] }) => {
 // ERP: GET /api/v1/evrak/{firmaId} -> { data: [{ id, evrak_no, evrak_konusu, evrak_detayi, evrak_tipi,
 //   evrak_tipi_isim, durum, durum_text, gun, gelen_t, evrak_gd_t, created_at, sportal_gelen,
 //   dosyalar: [{ detay_id, gg_id, evrak_tipi, evrak_tipi_text, gonderme_turu, gonderme_turu_text,
-//   boyut, mime, bulunamadi, indir_url }] }] }
+//   imzali, boyut, mime, bulunamadi, indir_url }] }] }
 // 27 Kasım'dan beri firmaya ait tüm evraklar gelir (Saed Bey); hepsi listelenir (Ahmet Bey).
 // Dosya: GET /api/v1/evrak-dosya/{evrakId}/{detay_id}. Listede dosya adı yok.
 
@@ -224,6 +224,11 @@ const isGiden = (d) => Number(d.evrak_tipi) === GIDEN_EVRAK;
 const hasGondermeTuru = (d) =>
   String(d.gonderme_turu_text ?? '').trim() !== '' ||
   (d.gonderme_turu != null && d.gonderme_turu !== '' && Number(d.gonderme_turu) !== 0);
+// Giden dosya ayrıca imzalı olmalı: ERP `imzali` alanını giden dosya Evrak Yönetim departmanınca
+// eklendiyse true gönderir (11 Aralık, Saed Bey). Amaç imza yerleri boş belgenin firmaya gitmemesi
+// (Ahmet Bey). Alan gelmezse ya da false ise dosya gizlenir.
+const isImzali = (d) => d.imzali === true || d.imzali === 1 || d.imzali === '1';
+const isSharedGiden = (d) => hasGondermeTuru(d) && isImzali(d);
 // Word ve Excel dosyaları düzenlenebilir taslaktır, imza taşımaz; firmaya gösterilmez (10 Aralık,
 // sunucuda bir evrakta üzerinde hiçbir işlem olmayan .docx görüldü). PDF ve görseller kalır.
 const OFFICE_MIMES = new Set([
@@ -233,7 +238,7 @@ const OFFICE_MIMES = new Set([
   'application/vnd.ms-excel',
 ]);
 const isAvailable = (d) => !d.bulunamadi && d.detay_id != null && !OFFICE_MIMES.has(d.mime);
-const isVisibleFile = (d) => isAvailable(d) && (!isGiden(d) || hasGondermeTuru(d));
+const isVisibleFile = (d) => isAvailable(d) && (!isGiden(d) || isSharedGiden(d));
 
 // Durum ERP'deki durumdur: KAPANDI/KAPALI ise "kapali", diğer her durumda "islemde" (ekranda Açık).
 // Kapanan evrakın gün sayısı her zaman 0 (Ahmet Bey, 27 Kasım). Gideni olan evrak ERP'de açık
@@ -251,8 +256,9 @@ const MIME_EXT = {
   'application/msword': 'doc',
 };
 
-// Firmaya gösterilen dosyalar: firmanın kendi verdiği (gelen) dosyalar ve OSB'nin gönderme türü dolu
-// giden dosyaları (10 Aralık; kanal izni de aynı listeyi kullanır). İndirme yalnızca bunlara izinlidir.
+// Firmaya gösterilen dosyalar: firmanın kendi verdiği (gelen) dosyalar ve OSB'nin gönderme türü dolu,
+// imzalı giden dosyaları (10-11 Aralık; kanal izni de aynı listeyi kullanır). İndirme yalnızca bunlara
+// izinlidir.
 // Sözleşmedeki dosya id'si ERP'nin detay id'sidir. Gönderme türü ekranda yazılmaz (Ahmet Bey, 27 Kasım).
 export const applicationFiles = (k) =>
   (k.dosyalar || []).filter(isVisibleFile).map((d) => ({

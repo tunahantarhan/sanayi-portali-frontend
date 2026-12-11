@@ -892,9 +892,10 @@ async function sendApplicationFile(ctx, firm, evrakId, detayId, res) {
     tried.push(`${path} -> ${response.status}`);
   }
   // Teşhis için dosya kaydının alanları (dosya içeriği ve kişisel veri yok).
-  const { detay_id, gg_id, evrak_tipi, gonderme_turu, mime, bulunamadi, indir_url } = dosya;
+  const { detay_id, gg_id, evrak_tipi, gonderme_turu, imzali, mime, bulunamadi, indir_url } =
+    dosya;
   ctx.log(
-    `evrak dosyası alınamadı (evrak ${evrakId}): ${tried.join(', ')} | ${JSON.stringify({ detay_id, gg_id, evrak_tipi, gonderme_turu, mime, bulunamadi, indir_url })}`
+    `evrak dosyası alınamadı (evrak ${evrakId}): ${tried.join(', ')} | ${JSON.stringify({ detay_id, gg_id, evrak_tipi, gonderme_turu, imzali, mime, bulunamadi, indir_url })}`
   );
   return sendError(res, 502, 'ERP_ERROR', "Dosya ERP'den alınamadı.");
 }

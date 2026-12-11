@@ -113,6 +113,8 @@ const INVOICE_DIR = env.PORTAL_INVOICE_DIR || join(ROOT, 'Faturalar', 'pathPDF')
 const erp = createErpHandler(env, {
   server: true,
   invoiceDir: INVOICE_DIR,
+  // Giriş kaydı (girisler-YYYY-AA.csv) Node loglarının yanında
+  accessLogDir: join(ROOT, 'logs'),
   logger: { warn: (msg) => log('warn', msg) },
 });
 

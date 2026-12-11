@@ -58,6 +58,14 @@ Giriş denemeleri sınırlıdır: bir kod en fazla 5 kez denenebilir, vergi numa
 
 Site IIS'te `SanayiPortali` adıyla 82 portunda yayınlanır (9 Aralık'a kadar 8080; dış adres güvenlik duvarından bu porta yönlendirilir). Node'un portunu IIS verir, kodda port yazmaz. Kontrol için sunucuda `http://localhost:82` açılır. Hata olursa `C:\inetpub\sanayi-portali\logs` içindeki son dosyaya bakılır.
 
+Girişler ayrıca `logs\girisler-YYYY-AA.csv` dosyasına yazılır (her ay yeni dosya, Excel'de açılır): Türkiye saatiyle tarih, olay (giriş, çıkış, hatalı vergi no veya şifre, hatalı kod, deneme sınırı, şifre değişikliği), vergi numarasının son 4 hanesi, firma unvanı, kayıt (parsel) sayısı ve IP. Kod ve şifre yazılmaz. Süresi dolan oturumlar kaydedilmez. Dosyalar kendiliğinden silinmez; saklama süresi KVKK'ya göre belirlenip eski aylar elle silinir.
+
+ERP'nin giriş raporu (rapor ekranı ve ayın ilk günü OSB'ye giden e-posta) bu kayıtları `GET /api/rapor/girisler?baslangic=YYYY-AA-GG&bitis=YYYY-AA-GG` ucundan alır; iki gün de dahildir, aralık en çok 366 gündür. İstek `Authorization: Bearer <anahtar>` başlığıyla yapılır. Anahtar `portal.env`'de `PORTAL_REPORT_KEY` satırındadır (en az 32 karakter, ERP'ye ayrıca iletilir, repoya yazılmaz); satır yoksa uç kapalıdır. `PORTAL_REPORT_IPS` satırına ERP sunucusunun adresleri virgülle yazılırsa uç yalnızca bu adreslerden açılır. Yanıt `{ baslangic, bitis, ozet, kayitlar }` biçimindedir: `ozet` firma bazında başarılı giriş sayısını, ilk ve son girişi; `kayitlar` bütün satırları (`tarih` ISO, `olay`, `vergiNo` son 4 hane, `firma`, `kayitSayisi`, `ip`) içerir. Anahtar üretmek için:
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
 ## Güncelleme
 
 Paketten önce `package.json` içindeki sürüm artırılır: `npm version patch --no-git-tag-version` (2.0.1 → 2.0.2). Son hane 9 olunca bir üst haneye geçilir, 2.0.9'dan sonra 2.1.0 gelir: `npm version minor --no-git-tag-version`. Ana sürüm 2'dir: 1 eski portal sayılır, bu portal sıfırdan yazılan yeni hali. Sürüm ve derleme zamanı giriş ekranının altında ve panelin alt bilgisinde görünür; kullanıcı sayfasının güncel olup olmadığını buradan anlar. Kurulumdan sonra açık kalan sekmelerde "yeni sürüm yayınlandı, sayfayı yenileyiniz" bildirimi çıkar (10 dakika içinde ya da sekmeye dönüldüğünde).

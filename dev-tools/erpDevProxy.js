@@ -16,7 +16,7 @@
 //   Ham /__erp uçları yalnızca dev'de ve yalnızca yerelden açıktır.
 
 import { Buffer } from 'node:buffer';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   ALERT_FILE_KEYS,
   alertFileIdPattern,
@@ -54,6 +54,7 @@ import {
   mergeLogoBodies,
 } from '../src/services/erpMappers.js';
 import { loadInvoices, loadKavaleto, sendInvoicePdf, sendKavaletoPdf } from './invoiceFolder.js';
+import { GIRIS, createAccessLog, readAccessLog, summarizeLogins } from './accessLog.js';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const COOKIE = 'portal_dev_sid';
@@ -172,8 +173,89 @@ function clientIp(ctx, req) {
   return forwarded ? stripPort(forwarded) : null;
 }
 
+// Giriş kaydı için istemci adresi: IP sınırı kapalıyken de okunur, ilk adres loglanmaz.
+function requestIp(ctx, req) {
+  const remote = req.socket.remoteAddress || '';
+  if (!ctx.behindIis || !LOOPBACK.has(remote)) return stripPort(remote);
+  const forwarded = String(req.headers['x-forwarded-for'] || '')
+    .split(',')
+    .pop()
+    .trim();
+  return forwarded ? stripPort(forwarded) : null;
+}
+
+// Giriş kaydına (accessLog.js) bir satır: olay, vergi no (son 4 hane yazılır), firma, kayıt sayısı, IP.
+const audit = (ctx, req, olay, info = {}) => ctx.audit(olay, { ...info, ip: requestIp(ctx, req) });
+
+// ---- Giriş raporu ucu (ERP için, 11 Aralık) ----
+// ERP'deki rapor ekranı (başlangıç/bitiş tarihi) ve ayın ilk günü OSB'ye giden e-posta veriyi
+// buradan alır (Ahmet Bey: "sen datayı verirsen kalanı Saed halleder").
+//   GET /api/rapor/girisler?baslangic=2026-12-15&bitis=2026-12-31
+//   Authorization: Bearer <PORTAL_REPORT_KEY>
+//   -> { baslangic, bitis, ozet: [{ firma, vergiNo, girisSayisi, ilkGiris, sonGiris }],
+//        kayitlar: [{ tarih, olay, vergiNo, firma, kayitSayisi, ip }] }
+// Anahtar portal.env'de tanımlı değilse uç kapalıdır (404). PORTAL_REPORT_IPS (virgülle) verilirse
+// yalnızca o adreslerden açılır. Vergi no yalnızca son 4 hane (giriş kaydındaki gibi).
+const REPORT_PATH = '/api/rapor/girisler';
+const REPORT_MAX_DAYS = 366;
+const sha256 = (value) => createHash('sha256').update(String(value)).digest();
+const isIsoDay = (s) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(s || '') &&
+  !Number.isNaN(Date.parse(s)) &&
+  new Date(s).toISOString().startsWith(s);
+
+function createReportConfig(env, dir, warn) {
+  const key = (env.PORTAL_REPORT_KEY || '').trim();
+  if (!key || !dir) return null;
+  if (key.length < 32) {
+    warn('PORTAL_REPORT_KEY en az 32 karakter olmalı; giriş raporu ucu kapalı.');
+    return null;
+  }
+  const ips = new Set(
+    (env.PORTAL_REPORT_IPS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  return { dir, keyHash: sha256(key), ips };
+}
+
+async function sendAccessReport(ctx, req, res) {
+  const { report } = ctx;
+  const ip = requestIp(ctx, req);
+  if (req.method !== 'GET') {
+    return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Yalnızca GET desteklenir.');
+  }
+  if (report.ips.size && !report.ips.has(ip)) {
+    ctx.log(`giriş raporu: izin verilmeyen adres (${ip})`);
+    return sendError(res, 403, 'FORBIDDEN', 'Bu adrese kapalıdır.');
+  }
+  const token = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '')?.[1];
+  if (!token || !timingSafeEqual(sha256(token), report.keyHash)) {
+    ctx.log(`giriş raporu: geçersiz anahtar (${ip})`);
+    return sendError(res, 401, 'UNAUTHENTICATED', 'Geçersiz anahtar.');
+  }
+  const params = new URL(req.url, 'http://localhost').searchParams;
+  const baslangic = params.get('baslangic');
+  const bitis = params.get('bitis');
+  if (!isIsoDay(baslangic) || !isIsoDay(bitis) || baslangic > bitis) {
+    return sendError(
+      res,
+      400,
+      'BAD_RANGE',
+      'baslangic ve bitis YYYY-AA-GG biçiminde olmalı; baslangic bitişten sonra olamaz.'
+    );
+  }
+  if ((Date.parse(bitis) - Date.parse(baslangic)) / 86400000 >= REPORT_MAX_DAYS) {
+    return sendError(res, 400, 'BAD_RANGE', `Aralık en çok ${REPORT_MAX_DAYS} gün olabilir.`);
+  }
+  const kayitlar = await readAccessLog(report.dir, baslangic, bitis);
+  ctx.log(`giriş raporu verildi: ${baslangic}..${bitis}, ${kayitlar.length} satır (${ip})`);
+  return sendJson(res, 200, { baslangic, bitis, ozet: summarizeLogins(kayitlar), kayitlar });
+}
+
 // sid -> { vergiNo, password?, sendCount, codeSentAt, codeAttempts?, token?, firmaId?, firmaIds?,
-//          firmalar?: [{ id, isim, parseller? }], isim?, expiresAt? }
+//          firmalar?: [{ id, isim, parseller? }], isim?, girisIsim?, expiresAt? }
 // Not: Şifre yalnızca "kodu tekrar gönder" için, doğrulamaya kadar bellekte tutulur (yalnızca dev).
 const sessions = new Map();
 
@@ -1296,12 +1378,16 @@ const authRoutes = {
     const waitSec =
       (ip && blockedFor(ctx, 'ipLoginFail', ip, `IP ${ip}`)) ||
       takeAttempt(ctx, 'login', vergiNo, `vergi no ...${vergiNo.slice(-4)}`);
-    if (waitSec) return tooManyAttempts(res, waitSec);
+    if (waitSec) {
+      audit(ctx, req, 'Giriş sınırı doldu', { vergiNo });
+      return tooManyAttempts(res, waitSec);
+    }
     const { status, firmalar } = await requestCode(ctx, vergiNo, sifre);
     // ERP yanlış vergi no veya şifrede hata döner (4 Aralık); kullanıcı doğrulama ekranına geçmez.
     // Kayıtsız vergi no ile yanlış şifre aynı hatayı almalı, hesap var/yok sızdırılmaz.
     if (WRONG_CREDENTIALS.includes(status)) {
       if (ip) countFailure('ipLoginFail', ip);
+      audit(ctx, req, 'Hatalı vergi no veya şifre', { vergiNo });
       return sendError(res, 401, 'INVALID_CREDENTIALS', 'Vergi numarası veya şifre hatalı.');
     }
     if (!isOk(status)) return codeNotSent(res, status);
@@ -1357,9 +1443,13 @@ const authRoutes = {
       return sendError(res, 401, 'OTP_INVALID', 'Doğrulama kodu hatalı.');
     }
     const pending = sessions.get(s.sid);
+    const firmaOf = () => ({ vergiNo: s.vergiNo, firma: pending.firmalar?.[0]?.isim });
     if ((pending.codeAttempts || 0) >= MAX_CODE_ATTEMPTS) return codeLocked(res);
     const waitSec = takeAttempt(ctx, 'code', s.vergiNo, `vergi no ...${s.vergiNo.slice(-4)}`);
-    if (waitSec) return tooManyAttempts(res, waitSec);
+    if (waitSec) {
+      audit(ctx, req, 'Kod deneme sınırı doldu', firmaOf());
+      return tooManyAttempts(res, waitSec);
+    }
     pending.codeAttempts = (pending.codeAttempts || 0) + 1;
 
     const { status, body } = await callErp(ctx, '/api/v1/portal-auth/verify-code', {
@@ -1379,7 +1469,9 @@ const authRoutes = {
           shape.length ? ` [yanıt: ${shape.join(', ')}]` : ''
         }`
       );
-      if (pending.codeAttempts >= MAX_CODE_ATTEMPTS) return codeLocked(res);
+      const locked = pending.codeAttempts >= MAX_CODE_ATTEMPTS;
+      audit(ctx, req, locked ? 'Hatalı kod, kod kilitlendi' : 'Hatalı kod', firmaOf());
+      if (locked) return codeLocked(res);
       return sendError(res, 401, 'OTP_INVALID', 'Doğrulama kodu hatalı.');
     }
     clearAttempts(s.vergiNo);
@@ -1400,6 +1492,9 @@ const authRoutes = {
       firmaIds: firmalar.map((f) => f.id),
       firmalar,
       isim: active?.isim || data.isim || '',
+      // Giriş kaydında firma adı oturum boyunca aynı kalır (parsel değişince `isim` değişir;
+      // ERP'nin raporu firmaları vergi no + ad ile gruplar).
+      girisIsim: active?.isim || data.isim || '',
       expiresAt: Date.now() + expiresIn * 1000,
     };
     if (firmalar.length > 1) {
@@ -1411,6 +1506,7 @@ const authRoutes = {
       );
     }
     sessions.set(s.sid, session); // şifre burada bellekten silinir
+    audit(ctx, req, GIRIS, { vergiNo: s.vergiNo, firma: session.isim, kayit: firmalar.length });
     return sendJson(
       res,
       200,
@@ -1484,6 +1580,7 @@ const authRoutes = {
       if (session.vergiNo === vergiNo) sessions.delete(sid);
     }
     ctx.log(`şifre yenilendi (vergi no ...${vergiNo.slice(-4)})`);
+    audit(ctx, req, 'Şifre yenilendi (şifremi unuttum)', { vergiNo });
     return sendJson(res, 200, { yeniSifre: newPasswordOf(result.body) });
   },
 
@@ -1530,6 +1627,7 @@ const authRoutes = {
     }
     clearAttempts(s.vergiNo, ['changePassword']);
     ctx.log(`şifre değiştirildi (${label})`);
+    audit(ctx, req, 'Şifre değiştirildi', { vergiNo: s.vergiNo, firma: s.girisIsim || s.isim });
     res.statusCode = 204;
     res.end();
   },
@@ -1557,6 +1655,7 @@ const authRoutes = {
   async 'POST /api/auth/logout'(ctx, req, res) {
     const s = getSession(req);
     if (s) sessions.delete(s.sid);
+    if (s?.token) audit(ctx, req, 'Çıkış', { vergiNo: s.vergiNo, firma: s.girisIsim || s.isim });
     res.statusCode = 204;
     res.setHeader('Set-Cookie', setCookie(ctx, '', 0));
     res.end();
@@ -1931,7 +2030,7 @@ async function runStatusCheck(ctx, firm, session) {
 // katmana gelmez (mock kullanılır).
 export function createErpHandler(
   env,
-  { base = '', logger = console, server = false, invoiceDir = null } = {}
+  { base = '', logger = console, server = false, invoiceDir = null, accessLogDir = null } = {}
 ) {
   const live = (env.VITE_LIVE_ENDPOINTS || '').split(',').map((s) => s.trim());
   const share = server || (env.ERP_DEV_SHARE || '').trim() === 'true';
@@ -1960,6 +2059,10 @@ export function createErpHandler(
     // Paylaşımda test firmaları kullanılmaz: herkes yalnızca giriş yaptığı firmanın verisini görür.
     testFirms: share ? {} : parseTestFirms(env.ERP_DEV_TEST_FIRMA),
     log: warn,
+    // Giriş kaydı: sunucuda logs\girisler-YYYY-AA.csv, dev'de terminal (accessLog.js)
+    audit: createAccessLog(accessLogDir, warn),
+    // ERP'nin giriş raporu ucu (PORTAL_REPORT_KEY yoksa kapalı)
+    report: createReportConfig(env, accessLogDir, warn),
   };
   const prefix = base.replace(/\/$/, '');
 
@@ -1985,6 +2088,7 @@ export function createErpHandler(
     const katiAtikFile = /^\/api\/kati-atik\/(\d+)\/files\/([\w-]+)$/.exec(pathname);
     const kanalIzinBelge = /^\/api\/kanal-izinleri\/(\d+)\/belgeler\/(\d+)$/.exec(pathname);
     const isSubmit = req.method === 'POST' && pathname === '/api/applications';
+    const accessReport = Boolean(ctx.report) && pathname === REPORT_PATH;
     const invoiceList = Boolean(invoiceDir) && pathname === '/api/invoices';
     const invoicePdf = invoiceDir && /^\/api\/invoices\/([a-f0-9]{20})\/pdf$/.exec(pathname);
     const invoiceDoc =
@@ -2013,7 +2117,8 @@ export function createErpHandler(
       !invoicePdf &&
       !invoiceDoc &&
       !kavaletoList &&
-      !kavaletoPdf
+      !kavaletoPdf &&
+      !accessReport
     ) {
       return next();
     }
@@ -2023,6 +2128,8 @@ export function createErpHandler(
     }
 
     try {
+      if (accessReport) return await sendAccessReport(ctx, req, res);
+
       if (isAuthPath) {
         const handler = authRoutes[`${req.method} ${pathname}`];
         if (!handler) return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Desteklenmiyor.');

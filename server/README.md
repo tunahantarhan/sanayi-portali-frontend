@@ -68,7 +68,9 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 ## Güncelleme
 
-Paketten önce `package.json` içindeki sürüm artırılır: `npm version patch --no-git-tag-version` (2.0.1 → 2.0.2). Son hane 9 olunca bir üst haneye geçilir, 2.0.9'dan sonra 2.1.0 gelir: `npm version minor --no-git-tag-version`. Ana sürüm 2'dir: 1 eski portal sayılır, bu portal sıfırdan yazılan yeni hali. Sürüm ve derleme zamanı giriş ekranının altında ve panelin alt bilgisinde görünür; kullanıcı sayfasının güncel olup olmadığını buradan anlar. Kurulumdan sonra açık kalan sekmelerde "yeni sürüm yayınlandı, sayfayı yenileyiniz" bildirimi çıkar (10 dakika içinde ya da sekmeye dönüldüğünde).
+Arayüzde değişiklik varsa paketten önce `package.json` içindeki sürüm artırılır: `npm version patch --no-git-tag-version` (2.0.1 → 2.0.2). Son hane 9 olunca bir üst haneye geçilir, 2.0.9'dan sonra 2.1.0 gelir: `npm version minor --no-git-tag-version`. Ana sürüm 2'dir: 1 eski portal sayılır, bu portal sıfırdan yazılan yeni hali. Sürüm ve derleme zamanı giriş ekranının altında ve panelin alt bilgisinde görünür; kullanıcı sayfasının güncel olup olmadığını buradan anlar. Kurulumdan sonra açık kalan sekmelerde "yeni sürüm yayınlandı, sayfayı yenileyiniz" bildirimi çıkar (10 dakika içinde ya da sekmeye dönüldüğünde).
+
+Yalnızca sunucu tarafı değiştiyse (ara katman, `portal-server.mjs`) sürüm artırılmaz ve `app` klasörüne dokunulmaz: test edilmiş paketten yalnızca `portal-server.mjs` ile `web.config` site köküne kopyalanır. `web.config` değişince IIS Node'u yeniden başlatır. Sürüm yalnızca arayüzdedir (`app\version.json`), açık sekmelere yenileme bildirimi gitmez.
 
 `portal.env`, `logs` ve `Faturalar` korunur, yalnızca uygulama klasörü yenilenir. Zip önce sunucuya kopyalanır: `\\tsclient` üzerinden doğrudan açarken bağlantı kesilirse `Expand-Archive` yarıda kalıp açtıklarını geri siliyor ve `app` klasörü boş kalıyordu (7 Aralık). Kopyalama başarısız olursa sonraki satırlar çalıştırılmaz, site eski sürümle açık kalır:
 

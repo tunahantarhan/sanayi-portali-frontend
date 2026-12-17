@@ -208,9 +208,13 @@ export const tenantConfig = {
   // Her sayfanın altında gösterilen not (Ahmet Bey, 27 Kasım). Boş bırakılırsa gösterilmez.
   footerNote: 'İDOSB Bölge Müdürlüğü kayıtları esastır.',
 
-  // Alt bilgi bağlantıları. `href` boş olanlar gösterilmez (metin adresi gelince doldurulacak).
+  // Giriş ekranının ve panelin altındaki bağlantılar, yeni sekmede açılır. `href` boş olanlar
+  // gösterilmez. KVKK: İDOSB sitesindeki politika (Ahmet Bey, 17 Aralık: "Bunu ekleyelim sadece").
   footerLinks: [
-    { label: 'KVKK Aydınlatma Metni', href: null },
+    {
+      label: 'Kişisel Verilerin Korunması ve İşlenmesi Politikası',
+      href: 'https://www.ideriosb.org.tr/index.php?do=yasal-uyarilar/kisisel-verilerin-korunmasi-ve-islenmesi-politikasi',
+    },
     { label: 'Gizlilik Politikası', href: null },
   ],
 };

@@ -21,6 +21,7 @@ import Modal from '../components/ui/Modal';
 import { VERSION_LABEL } from '../version';
 
 const PASSWORD_RESET = tenantConfig.features.passwordReset;
+const FOOTER_LINKS = tenantConfig.footerLinks.filter((link) => link.href);
 
 const formatTime = (seconds) => {
   const m = Math.floor(seconds / 60)
@@ -344,7 +345,22 @@ export default function Login() {
             </form>
           )}
 
-          <p className='mt-8 text-center text-xs text-gray-400'>{VERSION_LABEL}</p>
+          <p className='mt-8 flex flex-wrap items-center justify-center gap-x-2 text-center text-xs text-gray-400'>
+            {FOOTER_LINKS.map((link) => (
+              <span key={link.label} className='flex items-center gap-x-2'>
+                <a
+                  href={link.href}
+                  target='_blank'
+                  rel='noreferrer'
+                  className='transition-colors hover:text-gray-600'
+                >
+                  {link.label}
+                </a>
+                <span>•</span>
+              </span>
+            ))}
+            <span>{VERSION_LABEL}</span>
+          </p>
         </div>
       </div>
       {showForgot && !PASSWORD_RESET && (

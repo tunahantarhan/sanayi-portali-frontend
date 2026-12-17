@@ -118,6 +118,18 @@ export const getHesapHareketleri = ({ baslangic, bitis }) =>
     ? mockApi.getHesapHareketleri({ baslangic, bitis })
     : get(`/hesap-hareketleri?${new URLSearchParams({ baslangic, bitis })}`);
 
+// ---- Yıllık Tüketim Raporu ----
+
+// GET /api/tuketim-raporu -> { cariKod, aylar: ['YYYY-MM' x12, eskiden yeniye], tesisatlar: [{
+//   tesisatNo, kalemler: [{ tur: 'su1'|'su2'|'atiksu'|'dogalgaz'|'elektrik', ad, birim,
+//   aylar: [{ ay, miktar, bedel }] }] }] }
+//   Seçili firma kaydının (parsel) son 12 ayı, tesisat başına. Kalemin aylar dizisinde yalnızca
+//   faturası olan aylar bulunur. miktar tüketim grafiğiyle aynı; bedel o türün faturadaki bütün
+//   kalemlerinin tutarı (KDV dahil), bilinmiyorsa null (ödenmemiş faturada kalem tutarı gelmiyor).
+// Kaynak: ERP fatura-rapor (Logo faturaları).
+export const getTuketimRaporu = () =>
+  isMockFor('tuketimRaporu') ? mockApi.getTuketimRaporu() : get('/tuketim-raporu');
+
 // ---- Başvuru & Evrak Takip ----
 
 // GET /api/applications/types -> { data: [{ id, ad, aciklama }] } (ekran alfabetik sıralar)

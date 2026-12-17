@@ -88,6 +88,24 @@ export const tenantConfig = {
       keywords: ['cari', 'ekstre', 'borç', 'alacak', 'bakiye', 'havale', 'ödeme', 'hesap'],
     },
     {
+      // Eski portaldeki 12 aylık tüketim tablosu, solda ayrı başlık (Ahmet Bey, 16 Aralık)
+      to: '/panel/tuketim-raporu',
+      label: 'Yıllık Tüketim Raporu',
+      icon: 'report',
+      requires: ['tuketimRaporu'],
+      keywords: [
+        'tüketim',
+        'rapor',
+        'yıllık',
+        'su',
+        'atık su',
+        'doğalgaz',
+        'elektrik',
+        'bedel',
+        'kaynak',
+      ],
+    },
+    {
       // 5 Aralık'a kadar "Hesap Durumu"; o ad borç/alacak dengesine ayrıldı (Ahmet Bey).
       to: '/panel/firma-bilgilendirme',
       label: 'Firma Bilgilendirme',

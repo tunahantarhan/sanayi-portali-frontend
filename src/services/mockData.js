@@ -86,6 +86,42 @@ export const mockConsumption = {
   },
 };
 
+// Yıllık Tüketim Raporu: tüketim grafiğindeki serilerden, uydurma birim fiyatlarla (KDV dahil).
+// Son ayın faturası ödenmemiş sayılır: bedeli null (servis ödenmemiş faturanın kalem tutarını vermiyor).
+const RAPOR_FIYAT = { su1: 62.5, su2: 25.25, atiksu: 60, dogalgaz: 2.1, elektrik: 4.72 };
+const RAPOR_SERILERI = [
+  { tesisatNo: 'X-101', tur: 'su1', seri: mockConsumption.turler.su.seriler[0] },
+  { tesisatNo: 'X-101', tur: 'su2', seri: mockConsumption.turler.su.seriler[1] },
+  { tesisatNo: 'X-101', tur: 'atiksu', seri: mockConsumption.turler.su.seriler[2] },
+  { tesisatNo: 'X-101', tur: 'dogalgaz', seri: mockConsumption.turler.dogalgaz.seriler[0] },
+  { tesisatNo: 'X-101', tur: 'elektrik', seri: mockConsumption.turler.elektrik.seriler[0] },
+  { tesisatNo: 'X-102', tur: 'elektrik', seri: mockConsumption.turler.elektrik.seriler[1] },
+];
+const RAPOR_KALEMLERI = {
+  su1: { ad: '1. Kalite Su', birim: 'm³' },
+  su2: { ad: '2. Kalite Su', birim: 'm³' },
+  atiksu: { ad: 'Atık Su', birim: 'm³' },
+  dogalgaz: { ad: 'Doğalgaz', birim: 'kWh' },
+  elektrik: { ad: 'Elektrik', birim: 'kWh' },
+};
+export const mockTuketimRaporu = {
+  cariKod: 'K.X-1.101',
+  aylar: Array.from({ length: 12 }, (_, i) => month(11 - i)),
+  tesisatlar: ['X-101', 'X-102'].map((tesisatNo) => ({
+    tesisatNo,
+    kalemler: RAPOR_SERILERI.filter((r) => r.tesisatNo === tesisatNo).map(({ tur, seri }) => ({
+      tur,
+      ...RAPOR_KALEMLERI[tur],
+      aylar: seri.aylar.map(({ ay, miktar }, i) => ({
+        ay,
+        miktar,
+        bedel:
+          i === seri.aylar.length - 1 ? null : Math.round(miktar * RAPOR_FIYAT[tur] * 100) / 100,
+      })),
+    })),
+  })),
+};
+
 export const mockDashboard = {
   duyurular: [
     {

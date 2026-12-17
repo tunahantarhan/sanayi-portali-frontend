@@ -878,9 +878,9 @@ export const unmappedConsumptionCodes = (body) => {
   );
 };
 
-// -> { turler: { elektrik?, su?, dogalgaz? } }; her tür { birim, seriler: [{ id, ad, aylar }] }.
-// Ay, faturanın işlem tarihinin ayıdır. Aynı tesisatın aynı aydaki kalemleri toplanır.
-export const mapConsumption = (body, now = new Date()) => {
+// Tüketim miktarı sayılan kalemler: [{ tur, kalite?, tesisat, ay, miktar, birim }].
+// Ay, faturanın işlem tarihinin ayıdır. Tüketim grafiği ve Yıllık Tüketim Raporu aynı hesabı kullanır.
+const consumptionLines = (body) => {
   const satirlar = [];
   const seen = new Set();
   for (const f of logoInvoices(body)) {
@@ -922,14 +922,30 @@ export const mapConsumption = (body, now = new Date()) => {
       });
     }
   }
-  if (!satirlar.length) return { turler: {} };
+  return satirlar;
+};
 
-  // Son 12 ay: en son faturalı aydan geriye (bu aydan ileri tarih sayılmaz).
+// Son 12 ay: en son faturalı aydan geriye (bu aydan ileri tarih sayılmaz). Son fatura bir yıldan
+// eskiyse null. -> { baslangic, bitis } ("YYYY-MM")
+const lastTwelveMonths = (aylar, now) => {
+  if (!aylar.length) return null;
   const buAy = istanbulMonth(now);
-  const sonAy = satirlar.reduce((max, s) => (s.ay > max ? s.ay : max), '');
+  const sonAy = aylar.reduce((max, ay) => (ay > max ? ay : max), '');
   const bitis = sonAy > buAy ? buAy : sonAy;
-  if (bitis < addMonths(buAy, -12)) return { turler: {} };
-  const baslangic = addMonths(bitis, -11);
+  if (bitis < addMonths(buAy, -12)) return null;
+  return { baslangic: addMonths(bitis, -11), bitis };
+};
+
+// -> { turler: { elektrik?, su?, dogalgaz? } }; her tür { birim, seriler: [{ id, ad, aylar }] }.
+// Aynı tesisatın aynı aydaki kalemleri toplanır.
+export const mapConsumption = (body, now = new Date()) => {
+  const satirlar = consumptionLines(body);
+  const pencere = lastTwelveMonths(
+    satirlar.map((s) => s.ay),
+    now
+  );
+  if (!pencere) return { turler: {} };
+  const { baslangic, bitis } = pencere;
 
   const turler = {};
   for (const s of satirlar) {
@@ -960,6 +976,137 @@ export const mapConsumption = (body, now = new Date()) => {
     }));
   }
   return { turler };
+};
+
+// ---- Yıllık Tüketim Raporu (Ahmet Bey, 16 Aralık) ----
+// Eski portaldeki tablo: tesisat başına son 12 ay, her tüketim türü için miktar ve bedel (TL).
+// Miktar tüketim grafiğiyle aynı hesaptır (consumptionLines). Bedel, o türün faturadaki bütün
+// kalemlerinin tutarıdır (ör. elektrikte aktif enerji, iletim, dağıtım ve reaktif birlikte; atık suda
+// atık su bedeli ve kirlilik payı birlikte). Tutarlar KDV dahildir: ödenmiş faturada kalemlerin
+// ODEMETUTARI toplamı FATURATOPLAMI'na eşit (10 Aralık örnekleri).
+// Ödenmemiş ya da kısmen ödenmiş faturada ODEMETUTARI kalemin tutarı değildir (0 ya da ödenen kısım);
+// servis SATIRTOPLAM göndermedikçe o ayın bedeli null döner ve ekranda "—" görünür.
+export const TUKETIM_RAPORU_KALEMLERI = [
+  { tur: 'su1', ad: '1. Kalite Su', birim: 'm³' },
+  { tur: 'su2', ad: '2. Kalite Su', birim: 'm³' },
+  { tur: 'atiksu', ad: 'Atık Su', birim: 'm³' },
+  { tur: 'dogalgaz', ad: 'Doğalgaz', birim: 'kWh' },
+  { tur: 'elektrik', ad: 'Elektrik', birim: 'kWh' },
+];
+const SU_KALITE_TURU = { '1. Kalite': 'su1', '2. Kalite': 'su2', [ATIK_SU.kalite]: 'atiksu' };
+const raporTuru = (line) => (line.tur === 'su' ? SU_KALITE_TURU[line.kalite] : line.tur);
+
+// Kalemin bedel türü: hareket türünden; su kalemleri hizmet kodundan (1. / 2. kalite). Eşlemesi
+// olmayan su kodları sayılmaz (logda "tüketime sayılmayan hizmet kodları" olarak görünür).
+const bedelTuru = (s) => {
+  const hareket = String(field(s, 'HAREKETTURU') || '')
+    .trim()
+    .toUpperCase();
+  if (hareket === 'ATIKSU') return 'atiksu';
+  if (hareket === 'ELEKTRIK') return 'elektrik';
+  if (hareket === 'DOGALGAZ') return 'dogalgaz';
+  if (hareket !== 'SU') return null;
+  const kod = CONSUMPTION_CODES[lineCode(s)];
+  return kod?.tur === 'su' ? SU_KALITE_TURU[kod.kalite] : null;
+};
+
+// Faturanın kalem tutarları kalemin kendi tutarı mı: SATIRTOPLAM geliyorsa evet; gelmiyorsa ödenen
+// tutarlar fatura toplamını tutuyorsa (fatura tamamen ödenmiş).
+const kalemTutarlariTam = (f, satirlar) => {
+  if (satirlar.some((s) => num(field(s, 'SATIRTOPLAM')) !== null)) return true;
+  const odenen = satirlar.reduce((t, s) => t + (num(field(s, 'ODEMETUTARI')) || 0), 0);
+  const toplam = num(field(f, 'FATURATOPLAMI'));
+  return toplam === null ? odenen > 0 : Math.abs(odenen - toplam) < 1;
+};
+
+const findCariKod = (body, depth = 0) => {
+  if (!body || typeof body !== 'object' || depth > 5) return null;
+  if (Array.isArray(body)) return body.map((x) => findCariKod(x, depth + 1)).find(Boolean) || null;
+  const kod = field(body, 'CARIKOD');
+  if (kod) return String(kod).trim();
+  return findCariKod(field(body, 'Data'), depth + 1);
+};
+
+const round = (v, digits) => Math.round(v * 10 ** digits) / 10 ** digits;
+
+// -> { cariKod, aylar: ['YYYY-MM' x12, eskiden yeniye], tesisatlar: [{ tesisatNo, kalemler: [{ tur,
+//   ad, birim, aylar: [{ ay, miktar, bedel }] }] }] }. Kalemin aylar dizisinde yalnızca faturası olan
+//   aylar bulunur; miktar ya da bedel bilinmiyorsa null. Faturası olmayan tesisat/tür gelmez.
+export const mapTuketimRaporu = (body, now = new Date()) => {
+  const cariKod = findCariKod(body);
+  const miktarlar = consumptionLines(body);
+
+  const bedeller = [];
+  const seen = new Set();
+  for (const f of logoInvoices(body)) {
+    const no = field(f, 'FATURANO');
+    if (no) {
+      if (seen.has(no)) continue;
+      seen.add(no);
+    }
+    const ay = monthKey(field(f, 'ISLEMTARIHI'));
+    const satirlar = field(f, 'SATIRLAR') || [];
+    if (!ay) continue;
+    const tam = kalemTutarlariTam(f, satirlar);
+    for (const s of satirlar) {
+      const tur = bedelTuru(s);
+      if (!tur) continue;
+      const tutar = num(field(s, 'SATIRTOPLAM')) ?? num(field(s, 'ODEMETUTARI')) ?? 0;
+      bedeller.push({ tur, tesisat: lineTesisat(s), ay, tutar: tam ? tutar : null });
+    }
+  }
+
+  const pencere = lastTwelveMonths(
+    [...miktarlar, ...bedeller].map((s) => s.ay),
+    now
+  );
+  if (!pencere) return { cariKod, aylar: [], tesisatlar: [] };
+  const aylar = Array.from({ length: 12 }, (_, i) => addMonths(pencere.baslangic, i));
+
+  // tesisat -> tür -> ay -> { miktar, bedel }
+  const tesisatlar = new Map();
+  const hucre = (tesisat, tur, ay) => {
+    const turler = tesisatlar.get(tesisat) || new Map();
+    tesisatlar.set(tesisat, turler);
+    const aylarMap = turler.get(tur) || new Map();
+    turler.set(tur, aylarMap);
+    const h = aylarMap.get(ay) || { miktar: null, bedel: 0, bedelVar: false, bedelEksik: false };
+    aylarMap.set(ay, h);
+    return h;
+  };
+  for (const s of miktarlar) {
+    const tur = raporTuru(s);
+    if (!tur || !aylar.includes(s.ay)) continue;
+    const h = hucre(s.tesisat, tur, s.ay);
+    h.miktar = (h.miktar || 0) + s.miktar;
+  }
+  for (const b of bedeller) {
+    if (!aylar.includes(b.ay)) continue;
+    const h = hucre(b.tesisat, b.tur, b.ay);
+    h.bedelVar = true;
+    if (b.tutar === null) h.bedelEksik = true;
+    else h.bedel += b.tutar;
+  }
+
+  return {
+    cariKod,
+    aylar,
+    tesisatlar: [...tesisatlar]
+      .sort(([a], [b]) => a.localeCompare(b, 'tr'))
+      .map(([tesisat, turler]) => ({
+        tesisatNo: tesisat || null,
+        kalemler: TUKETIM_RAPORU_KALEMLERI.filter((k) => turler.has(k.tur)).map((k) => ({
+          ...k,
+          aylar: [...turler.get(k.tur)]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([ay, h]) => ({
+              ay,
+              miktar: h.miktar === null ? null : round(h.miktar, 3),
+              bedel: h.bedelVar && !h.bedelEksik ? round(h.bedel, 2) : null,
+            })),
+        })),
+      })),
+  };
 };
 
 // ---- Logo faturaları: klasördeki faturalarla eşleşme, kalemler ve İlave Faturalar ----

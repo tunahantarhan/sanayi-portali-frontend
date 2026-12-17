@@ -8,6 +8,7 @@ import {
   mockFirm,
   mockDashboard,
   mockConsumption,
+  mockTuketimRaporu,
   mockAlerts,
   mockInvoices,
   mockCariKod,
@@ -154,6 +155,7 @@ export const mockApi = {
   // ---- Panel ----
   getDashboard: () => delay(mockDashboard),
   getConsumption: () => delay(mockConsumption),
+  getTuketimRaporu: () => delay(mockTuketimRaporu),
   getAlerts: () => delay({ data: mockAlerts }),
   getInvoices: () => delay(mockInvoices),
 

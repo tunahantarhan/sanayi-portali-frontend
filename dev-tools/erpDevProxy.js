@@ -42,6 +42,7 @@ import {
   erpQueryDay,
   mapEvselAtik,
   mapHesapHareketleri,
+  mapTuketimRaporu,
   mapKanalIzinleri,
   mapFirmProfile,
   mapIsgaliye,
@@ -725,9 +726,8 @@ async function sendKatiAtikFile(ctx, firm, id, slot, res) {
 const FATURA_RAPOR = (firmaId) => `/api/v1/fatura-rapor/${firmaId}`;
 const loggedConsumptionCodes = new Set();
 
-async function loadConsumption(ctx, firm) {
-  const firmaId = firmaIdFor(ctx, firm, 'evrak');
-  if (!firmaId) return { turler: {} };
+// Tüketim grafiği ve Yıllık Tüketim Raporu aynı yanıtı kullanır.
+async function loadFaturaRapor(ctx, firmaId) {
   const body = await getErpJson(ctx, FATURA_RAPOR(firmaId));
   // Servis biçimi değişirse fark edilsin diye yalnızca alan adları ve hizmet kodları yazılır.
   const [first] = logoInvoices(body);
@@ -745,7 +745,20 @@ async function loadConsumption(ctx, firm) {
   logNew(unmappedConsumptionCodes(body), 'tüketime sayılmayan hizmet kodları');
   logNew(atikSuCodes(body), 'atık su kalemleri (kod, birim)');
   logNew(electricityMismatches(body), 'aktif enerji ile iletim miktarı farklı faturalar');
-  return mapConsumption(body);
+  return body;
+}
+
+async function loadConsumption(ctx, firm) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return { turler: {} };
+  return mapConsumption(await loadFaturaRapor(ctx, firmaId));
+}
+
+// Yıllık Tüketim Raporu: seçili parselin son 12 ayı, tesisat başına miktar ve bedel (16 Aralık).
+async function loadTuketimRaporu(ctx, firm) {
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return { cariKod: null, aylar: [], tesisatlar: [] };
+  return mapTuketimRaporu(await loadFaturaRapor(ctx, firmaId));
 }
 
 // ---- Hesap Hareketleri: cari ekstre (Gökhan Bey'in servisi, ERP üzerinden; 15 Aralık) ----
@@ -1795,6 +1808,13 @@ const dataRoutes = {
   '/api/hesap-hareketleri': {
     needsFirmaId: true,
     load: loadHesapHareketleri,
+  },
+
+  // -> { cariKod, aylar: ['YYYY-MM' x12], tesisatlar: [{ tesisatNo, kalemler: [{ tur, ad, birim,
+  //   aylar: [{ ay, miktar, bedel }] }] }] }  seçili parsel; bedel KDV dahil, bilinmiyorsa null
+  '/api/tuketim-raporu': {
+    needsFirmaId: true,
+    load: loadTuketimRaporu,
   },
 };
 

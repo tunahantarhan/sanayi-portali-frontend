@@ -39,7 +39,9 @@ import {
   mapApplications,
   mapApplicationTypes,
   mapConsumption,
+  erpQueryDay,
   mapEvselAtik,
+  mapHesapHareketleri,
   mapKanalIzinleri,
   mapFirmProfile,
   mapIsgaliye,
@@ -55,6 +57,7 @@ import {
 } from '../src/services/erpMappers.js';
 import { loadInvoices, loadKavaleto, sendInvoicePdf, sendKavaletoPdf } from './invoiceFolder.js';
 import { GIRIS, createAccessLog, readAccessLog, summarizeLogins } from './accessLog.js';
+import { rangeError } from '../src/utils/dateRange.js';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const COOKIE = 'portal_dev_sid';
@@ -357,6 +360,15 @@ class ErpStatusError extends Error {
   constructor(path, status) {
     super(`${path} -> ERP ${status}`);
     this.status = status;
+  }
+}
+
+// Veri uçlarında istemciye doğrudan dönülecek hata (ör. geçersiz tarih aralığı).
+class RequestError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
   }
 }
 
@@ -734,6 +746,39 @@ async function loadConsumption(ctx, firm) {
   logNew(atikSuCodes(body), 'atık su kalemleri (kod, birim)');
   logNew(electricityMismatches(body), 'aktif enerji ile iletim miktarı farklı faturalar');
   return mapConsumption(body);
+}
+
+// ---- Hesap Hareketleri: cari ekstre (Gökhan Bey'in servisi, ERP üzerinden; 15 Aralık) ----
+// Seçili firma kaydının (parsel) carisi; tarihler ekrandan YYYY-AA-GG gelir, servise GG.AA.YYYY gider.
+// Aralık en çok 12 ay (Ahmet Bey, 15 Aralık); ekran da aynı kuralı uygular (utils/dateRange.js).
+const CARI_EKSTRE = (firmaId, baslangic, bitis) =>
+  `/api/v1/cari-ekstre/${firmaId}?baslangic=${erpQueryDay(baslangic)}&bitis=${erpQueryDay(bitis)}`;
+const HESAP_MAX_MONTHS = 12;
+let loggedEkstreFields = false;
+
+async function loadHesapHareketleri(ctx, firm, params) {
+  const baslangic = params.get('baslangic');
+  const bitis = params.get('bitis');
+  const error = rangeError(baslangic, bitis, HESAP_MAX_MONTHS);
+  if (error) throw new RequestError(400, 'BAD_RANGE', error);
+  const firmaId = firmaIdFor(ctx, firm, 'evrak');
+  if (!firmaId) return { baslangic, bitis, cariKod: null, satirlar: [] };
+  const path = CARI_EKSTRE(firmaId, baslangic, bitis);
+  const body = await getErpJson(ctx, path);
+  if (body?.success === false) {
+    ctx.log(`${path}: success false (${body.message || 'mesaj yok'})`);
+    throw new RequestError(502, 'ERP_ERROR', 'Hesap hareketleri şu an alınamadı.');
+  }
+  // Servis biçimi değişirse fark edilsin diye yalnızca alan adları bir kez yazılır.
+  const satirlar = body?.data?.satirlar;
+  if (!Array.isArray(satirlar)) {
+    const alanlar = Object.keys(body?.data || body || {}).join(', ');
+    ctx.log(`cari-ekstre: satırlar bulunamadı | gelen alanlar: ${alanlar}`);
+  } else if (!loggedEkstreFields && satirlar[0]) {
+    loggedEkstreFields = true;
+    ctx.log(`cari-ekstre alanları: ${Object.keys(satirlar[0]).join(', ')}`);
+  }
+  return { baslangic, bitis, ...mapHesapHareketleri(body) };
 }
 
 // ---- Fatura belgesi: Logo e-belgesi ERP üzerinden (Saed Bey, 3 Aralık) ----
@@ -1743,6 +1788,14 @@ const dataRoutes = {
     needsFirmaId: true,
     load: loadConsumption,
   },
+
+  // ?baslangic=YYYY-AA-GG&bitis=YYYY-AA-GG (en çok 12 ay) -> { baslangic, bitis, cariKod,
+  //   satirlar: [{ tarih, fisNo, fisTuru, aciklama, borc, alacak, bakiye, devir, ozet }] }
+  //   seçili parsel
+  '/api/hesap-hareketleri': {
+    needsFirmaId: true,
+    load: loadHesapHareketleri,
+  },
 };
 
 // Ham ERP yanıtını görmek için: http://localhost:5173/__erp/<ad>
@@ -1767,6 +1820,12 @@ const rawRoutes = {
   'fatura-rapor': (firm, ctx, id) => {
     const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
     return firmaId && FATURA_RAPOR(firmaId);
+  },
+  // /__erp/cari-ekstre[/<firmaId>]: bu yılın başından bugüne
+  'cari-ekstre': (firm, ctx, id) => {
+    const firmaId = id || firmaIdFor(ctx, firm, 'evrak');
+    const bugun = new Date().toISOString().slice(0, 10);
+    return firmaId && CARI_EKSTRE(firmaId, `${bugun.slice(0, 4)}-01-01`, bugun);
   },
   isgaliye: sourceRaw('isg'),
   'isgaliye-dosya': sourceFileRaw('isg'),
@@ -2270,7 +2329,8 @@ export function createErpHandler(
         return sendError(res, 401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
       }
       if (dataRoute.load) {
-        return sendJson(res, 200, await dataRoute.load(ctx, firm));
+        const params = new URL(req.url || '', 'http://localhost').searchParams;
+        return sendJson(res, 200, await dataRoute.load(ctx, firm, params));
       }
       const { status, body } = await callErp(ctx, dataRoute.erpPath(firm));
       if (status >= 400) {
@@ -2279,6 +2339,7 @@ export function createErpHandler(
       }
       return sendJson(res, 200, dataRoute.map(body, firm));
     } catch (err) {
+      if (err instanceof RequestError) return sendError(res, err.status, err.code, err.message);
       if (err instanceof ErpStatusError) {
         ctx.log(err.message);
         return sendError(res, 502, 'ERP_ERROR', `ERP ${err.status} döndü. Ayrıntı terminalde.`);

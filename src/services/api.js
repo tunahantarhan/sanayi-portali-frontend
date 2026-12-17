@@ -104,6 +104,20 @@ export const getAlerts = () =>
 //   tip: 'ILAVE' (aciklama = kalem adları). tutar = Logo toplamı (KDV dahil). Kalem tutarı KDV dahil.
 export const getInvoices = () => (isMockFor('invoices') ? mockApi.getInvoices() : get('/invoices'));
 
+// ---- Hesap Hareketleri ----
+
+// GET /api/hesap-hareketleri?baslangic=YYYY-MM-DD&bitis=YYYY-MM-DD -> { baslangic, bitis, cariKod,
+//   satirlar: [{ tarih, fisNo, fisTuru, aciklama, borc, alacak, bakiye, devir, ozet }] }
+//   Seçili firma kaydının (parsel) cari ekstresi, tarih sırasıyla. İlk satır genelde dönem başı
+//   devri (devir: true, fisTuru "Devreden Durum"). Sonda servisin özet satırı olabilir (ozet: true,
+//   fisTuru "CARİ HESAP ÖZETİ"; hareket değil). bakiye = borç - alacak; pozitifse firmanın borcu.
+//   Aralık en çok 12 ay; aşarsa ya da tarih geçersizse 400 BAD_RANGE.
+// Kaynak: ERP cari-ekstre servisi (Logo cari hareketleri; Gökhan Bey, 15 Aralık).
+export const getHesapHareketleri = ({ baslangic, bitis }) =>
+  isMockFor('hesapHareketleri')
+    ? mockApi.getHesapHareketleri({ baslangic, bitis })
+    : get(`/hesap-hareketleri?${new URLSearchParams({ baslangic, bitis })}`);
+
 // ---- Başvuru & Evrak Takip ----
 
 // GET /api/applications/types -> { data: [{ id, ad, aciklama }] } (ekran alfabetik sıralar)

@@ -8,8 +8,9 @@ import { parselAdi } from '../utils/format';
 // Firmam'daki firma bilgilerini belirler. Seçim değişince panel yeniden yüklenir (App.jsx'te
 // Layout firma id'sine göre yeniden kurulur). Tek kayıt varsa hiçbir şey göstermez.
 
-// Ana sayfada tüketim grafiklerinin üstünde parsel seçimi.
-export default function ParcelSelect({ className = '' }) {
+// Ana sayfada tüketim grafiklerinin, Hesap Hareketleri ve Yıllık Tüketim Raporu'nda tablonun
+// üstünde parsel seçimi.
+export default function ParcelSelect({ label = 'Tüketim grafikleri:', className = '' }) {
   const { firma, switchFirm } = useAuth();
   const [pendingId, setPendingId] = useState(null);
   const [error, setError] = useState('');
@@ -31,7 +32,7 @@ export default function ParcelSelect({ className = '' }) {
   return (
     <div className={`flex flex-wrap items-center gap-2 text-sm ${className}`}>
       <label htmlFor='parsel-secimi' className='font-medium text-gray-600'>
-        Tüketim grafikleri:
+        {label}
       </label>
       <select
         id='parsel-secimi'

@@ -15,6 +15,7 @@ const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
 // Panel sayfaları ayrı paketlere bölünür; giriş ekranı grafik kütüphanesini yüklemez.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Faturalar = lazy(() => import('./pages/Faturalar'));
+const HesapHareketleri = lazy(() => import('./pages/HesapHareketleri'));
 const FirmaBilgilendirme = lazy(() => import('./pages/FirmaBilgilendirme'));
 const KanalIzinleri = lazy(() => import('./pages/KanalIzinleri'));
 const Basvurular = lazy(() => import('./pages/Basvurular'));
@@ -53,6 +54,7 @@ function App() {
           >
             <Route index element={<Dashboard />} />
             <Route path='faturalar' element={<Faturalar />} />
+            <Route path='hesap-hareketleri' element={<HesapHareketleri />} />
             <Route path='firma-bilgilendirme' element={<FirmaBilgilendirme />} />
             <Route path='hesap-durumu' element={<OldAccountRedirect />} />
             <Route path='kanal-baglanti' element={<KanalIzinleri />} />

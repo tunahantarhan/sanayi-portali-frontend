@@ -22,6 +22,7 @@ import {
   Recycle,
   FileCheck,
   KeyRound,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { tenantConfig } from '../config';
 import { useAuth } from '../auth/AuthContext';
@@ -49,6 +50,7 @@ const MENU_ICONS = {
   trash: Trash2,
   recycle: Recycle,
   permit: FileCheck,
+  ledger: ArrowLeftRight,
 };
 
 const PASSWORD_CHANGE = tenantConfig.features.passwordChange;

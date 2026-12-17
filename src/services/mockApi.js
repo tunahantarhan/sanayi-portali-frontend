@@ -3,12 +3,16 @@
 
 import { ApiError } from './http';
 import { tenantConfig } from '../config';
+import { rangeError } from '../utils/dateRange';
 import {
   mockFirm,
   mockDashboard,
   mockConsumption,
   mockAlerts,
   mockInvoices,
+  mockCariKod,
+  mockCariAcilis,
+  mockCariHareketler,
   mockApplicationTypes,
   mockApplications,
   mockKavaleto,
@@ -152,6 +156,49 @@ export const mockApi = {
   getConsumption: () => delay(mockConsumption),
   getAlerts: () => delay({ data: mockAlerts }),
   getInvoices: () => delay(mockInvoices),
+
+  // Ara katman gibi: aralık kontrolü, dönem başı devri ve her satırda yürüyen bakiye.
+  getHesapHareketleri({ baslangic, bitis }) {
+    const error = rangeError(baslangic, bitis, tenantConfig.accountStatement.maxMonths);
+    if (error) return fail(error, 400, 'BAD_RANGE');
+    let bakiye = mockCariAcilis;
+    mockCariHareketler
+      .filter((h) => h.tarih < baslangic)
+      .forEach((h) => (bakiye += h.borc - h.alacak));
+    const devirBorc = Math.max(bakiye, 0);
+    const satirlar = [
+      {
+        tarih: baslangic,
+        fisNo: null,
+        fisTuru: 'Devreden Durum',
+        aciklama: null,
+        borc: devirBorc,
+        alacak: devirBorc - bakiye,
+        bakiye,
+        devir: true,
+        ozet: false,
+      },
+    ];
+    mockCariHareketler
+      .filter((h) => h.tarih >= baslangic && h.tarih <= bitis)
+      .forEach((h) => {
+        bakiye = Math.round((bakiye + h.borc - h.alacak) * 100) / 100;
+        satirlar.push({ ...h, bakiye, devir: false, ozet: false });
+      });
+    // Servis gibi sona hareket olmayan özet satırı
+    satirlar.push({
+      tarih: bitis,
+      fisNo: null,
+      fisTuru: 'CARİ HESAP ÖZETİ',
+      aciklama: bakiye > 0 ? 'Bu carinin borcu vardır.' : 'Bu carinin borcu yoktur.',
+      borc: 0,
+      alacak: 0,
+      bakiye,
+      devir: false,
+      ozet: true,
+    });
+    return delay({ baslangic, bitis, cariKod: mockCariKod, satirlar });
+  },
   getApplicationTypes: () => delay({ data: mockApplicationTypes }),
   getApplications: () => delay({ data: applications }),
 

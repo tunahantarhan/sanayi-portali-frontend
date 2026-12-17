@@ -1212,3 +1212,40 @@ export const kanalIzinBelgeEvrakId = (records, evraklar, id, detayId) => {
   if (!evrak) return null;
   return evrakFiles(evrak).some((f) => f.id === String(detayId)) ? evrak.id : null;
 };
+
+// ---- Hesap Hareketleri: cari ekstre (Gökhan Bey'in servisi, ERP üzerinden; 15 Aralık) ----
+
+// "2026-01-06" -> "06.01.2026" (servisin sorgu biçimi)
+export const erpQueryDay = (iso) => iso.split('-').reverse().join('.');
+
+// "06/01/2026" veya "06.01.2026" -> "2026-01-06" (yanıttaki tarih); tanınmazsa null
+const erpDay = (v) => {
+  const m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})/.exec(String(v ?? '').trim());
+  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : isoDay(v);
+};
+
+const DEVIR = 'devreden durum';
+// Servis aralığın sonuna hareket olmayan bir özet satırı ekliyor (16 Aralık, canlı veri: fiş türü
+// "CARİ HESAP ÖZETİ", açıklama "Bu carinin borcu yoktur.", tutarlar 0). Ekran bu satırı göstermez.
+const OZET = 'cari hesap özeti';
+
+// bakiye: borç - alacak; pozitifse firmanın borcu (örnekte devreden borç 3.248.251,53, alacak
+// 3.141.106,66, bakiye 107.144,87; gelen havale bakiyeyi düşürüyor).
+// -> { cariKod, satirlar: [{ tarih, fisNo, fisTuru, aciklama, borc, alacak, bakiye, devir, ozet }] }
+export const mapHesapHareketleri = (erp) => {
+  const data = erp?.data || {};
+  return {
+    cariKod: data.cari_kod || null,
+    satirlar: (Array.isArray(data.satirlar) ? data.satirlar : []).map((s) => ({
+      tarih: erpDay(s.tarih),
+      fisNo: s.fis_no || null,
+      fisTuru: s.fis_turu || null,
+      aciklama: s.aciklama || null,
+      borc: num(s.borc) ?? 0,
+      alacak: num(s.alacak) ?? 0,
+      bakiye: num(s.bakiye),
+      devir: statusKey(s.fis_turu) === statusKey(DEVIR),
+      ozet: statusKey(s.fis_turu) === statusKey(OZET),
+    })),
+  };
+};

@@ -80,6 +80,14 @@ export const tenantConfig = {
       keywords: ['elektrik', 'doğalgaz', 'su', 'atık su', 'yönetim gideri', 'çöp', 'ödeme', 'vade'],
     },
     {
+      // Cari ekstre, Faturalar'ın altında ayrı başlık (Ahmet Bey, 15 Aralık)
+      to: '/panel/hesap-hareketleri',
+      label: 'Hesap Hareketleri',
+      icon: 'ledger',
+      requires: ['hesapHareketleri'],
+      keywords: ['cari', 'ekstre', 'borç', 'alacak', 'bakiye', 'havale', 'ödeme', 'hesap'],
+    },
+    {
       // 5 Aralık'a kadar "Hesap Durumu"; o ad borç/alacak dengesine ayrıldı (Ahmet Bey).
       to: '/panel/firma-bilgilendirme',
       label: 'Firma Bilgilendirme',
@@ -153,6 +161,15 @@ export const tenantConfig = {
 
   // Faturalarda gösterilecek son ay sayısı (Ahmet Bey: "son 12 ay yeterli").
   invoiceMonths: 12,
+
+  // Hesap Hareketleri: açılışta son defaultMonths ay, kullanıcı en çok maxMonths aylık aralık
+  // seçebilir (Ahmet Bey, 15 Aralık: "1 ay olsun, isterse değiştirsin, max 12 ay"). Ara katman
+  // da 12 aydan uzun aralığı reddeder. presets: hızlı seçim düğmeleri (ay).
+  accountStatement: {
+    defaultMonths: 1,
+    maxMonths: 12,
+    presets: [1, 3, 6, 12],
+  },
 
   // Listelerde bir sayfada gösterilecek kayıt sayısı (fazlası sonraki sayfalara geçer)
   pageSize: 10,

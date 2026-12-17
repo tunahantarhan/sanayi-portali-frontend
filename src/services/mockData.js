@@ -168,6 +168,54 @@ export const mockAlerts = [
   },
 ];
 
+// Hesap hareketleri: son 13 ayın cari hareketleri, eskiden yeniye. Devir satırı ve bakiye
+// mockApi'de seçilen aralığa göre hesaplanır. Uydurma veri.
+export const mockCariKod = 'K.X-1.101';
+// İlk hareketten önceki bakiye (borç)
+export const mockCariAcilis = 18450;
+
+// Bu aydan n ay önce, ayın gün. günü ("YYYY-MM-DD"); bugünden sonrası gelmez.
+const monthDay = (offset, gun) => {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() - offset);
+  d.setDate(gun);
+  return d <= new Date() ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : null;
+};
+
+const ELEKTRIK_TL = [
+  48210, 51340, 46120, 42980, 50110, 55870, 61240, 60450, 53300, 49870, 47620, 51980, 50240,
+];
+const SU_TL = [3120, 3260, 2980, 2870, 3410, 3650, 3980, 3890, 3420, 3290, 3150, 3330, 3270];
+const AIDAT_TL = 4250;
+
+export const mockCariHareketler = ELEKTRIK_TL.flatMap((elektrik, i) => {
+  const offset = ELEKTRIK_TL.length - 1 - i;
+  const no = String(i + 1).padStart(4, '0');
+  const fatura = (gun, ek, aciklama, borc) => ({
+    tarih: monthDay(offset, gun),
+    fisNo: `OSB-${no}-${ek}`,
+    fisTuru: 'Satış Faturası',
+    aciklama,
+    borc,
+    alacak: 0,
+  });
+  return [
+    fatura(3, 'E', 'Elektrik ve doğalgaz faturası', elektrik),
+    fatura(4, 'S', 'Su ve atık su faturası', SU_TL[i]),
+    fatura(4, 'Y', 'Yönetim aidatı', AIDAT_TL),
+    {
+      tarih: monthDay(offset, 18),
+      fisNo: `HVL-${no}`,
+      fisTuru: 'Gelen Havale',
+      aciklama: 'Fatura ödemesi',
+      borc: 0,
+      // Son aylardan birinde eksik ödeme: bakiye borçta kalır
+      alacak: elektrik + SU_TL[i] + AIDAT_TL - (offset === 2 ? 6000 : 0),
+    },
+  ].filter((h) => h.tarih);
+});
+
 export const mockInvoices = {
   odemeAktif: false,
   data: [
